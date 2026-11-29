@@ -839,6 +839,25 @@ func (am *AutoMigrator) columnNeedsUpdate(existing, model ModelColumn) bool {
 			model.Type == ColumnTypeInt && model.AutoIncrement {
 			return false
 		}
+
+		// SERIAL 归一化等价：PG 中 SERIAL 本质是整型+序列，introspection 与模型分析
+		// 两侧可能分别报为 SERIAL/BIGSERIAL 或 INT/BIGINT，归一后比较。
+		// 否则会对 BIGSERIAL 生成非法的 ALTER COLUMN ... TYPE BIGSERIAL
+		normSerial := func(t ColumnType) ColumnType {
+			switch strings.ToUpper(string(t)) {
+			case "BIGSERIAL":
+				return ColumnTypeBigInt
+			case "SERIAL":
+				return ColumnTypeInt
+			case "SMALLSERIAL":
+				return ColumnTypeSmallInt
+			}
+			return t
+		}
+		if model.AutoIncrement && existing.AutoIncrement &&
+			normSerial(existing.Type) == normSerial(model.Type) {
+			return false
+		}
 	}
 
 	// 简单比较，后续可以扩展
@@ -899,6 +918,16 @@ func (am *AutoMigrator) buildModifyColumnSQL(tableName string, column ModelColum
 	case "postgres":
 		// PostgreSQL需要分步修改，只修改类型
 		columnSQL := am.getColumnTypeSQL(column, driver)
+		// PostgreSQL不允许 ALTER COLUMN ... TYPE 使用 SERIAL 伪类型，
+		// 映射回其底层真实类型（SERIAL 本质是整型+序列，类型本体就是整型）
+		switch strings.ToUpper(columnSQL) {
+		case "BIGSERIAL":
+			columnSQL = "BIGINT"
+		case "SERIAL":
+			columnSQL = "INTEGER"
+		case "SMALLSERIAL":
+			columnSQL = "SMALLINT"
+		}
 		return fmt.Sprintf("ALTER TABLE %s ALTER COLUMN %s TYPE %s", tableName, column.Name, columnSQL)
 	case "sqlite":
 		// SQLite不支持修改列，需要重建表
