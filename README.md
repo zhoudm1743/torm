@@ -227,10 +227,20 @@ type Product struct {
     // 外键
     BrandID int `torm:"type:int,references:brands.id,on_delete:cascade"`
     
-    // 时间戳
+    // 时间戳（秒级，time.Time/string/int64 均可）
     CreatedAt time.Time `torm:"auto_create_time"`
     UpdatedAt time.Time `torm:"auto_update_time"`
 }
+
+// 时间字段的其他写法：
+//
+//	CreatedAt int64  `torm:"auto_create_time:milli,type:bigint"`       // Unix 毫秒戳
+//	CreatedAt int64  `torm:"auto_create_time:unixnano,type:bigint"`   // Unix 纳秒戳
+//	CreatedAt string `torm:"auto_create_time:format=2006-01-02"`      // 自定义格式（仅日期）
+//	CreatedAt string `torm:"auto_create_time:milli"`                  // "2006-01-02 15:04:05.000"
+//
+// 精度后缀: :milli / :nano / :unix / :unixmilli / :unixnano
+// 自定义格式: :format=Go时间布局（布局中不能含逗号）
 ```
 
 ## 🧪 测试

@@ -1623,6 +1623,74 @@ func level14EventsAccessors(c *checker) error {
 	return nil
 }
 
+// 时间格式模型：毫秒/纳秒戳 + 自定义格式
+type TimeFmtModel struct {
+	torm.BaseModel
+	ID           int64  `json:"id" torm:"primary_key,auto_increment"`
+	Name         string `json:"name" torm:"type:varchar,size:100"`
+	CreatedMilli int64  `json:"created_milli" torm:"auto_create_time:milli,type:bigint"`
+	CreatedNano  int64  `json:"created_nano" torm:"auto_create_time:unixnano,type:bigint"`
+	Day          string `json:"day" torm:"auto_create_time:format=2006-01-02,type:varchar,size:10"`
+	TsMilli      string `json:"ts_milli" torm:"auto_create_time:milli,type:varchar,size:30"`
+}
+
+func (m *TimeFmtModel) TableName() string    { return "e2e_timefmt" }
+func (m *TimeFmtModel) GetTableName() string { return "e2e_timefmt" }
+
+func level15TimeFormats(c *checker) error {
+	c.section("Level 15: 时间精度与自定义格式")
+
+	body := fmt.Sprintf("(id %s, name VARCHAR(100), created_milli BIGINT, created_nano BIGINT, day VARCHAR(10), ts_milli VARCHAR(30))", autoIncDDL(c.driver))
+	if _, err := torm.RawExec(createTableIfNotExists(c.driver, "e2e_timefmt", body)); !c.ok("建表 e2e_timefmt", err) {
+		return err
+	}
+	torm.Table("e2e_timefmt").Delete()
+
+	m := model.NewModel(&TimeFmtModel{})
+	m.SetAttribute("name", "TimeFmt")
+	err := m.Save()
+	c.ok("多格式时间模型 Save", err)
+	id := m.GetKey()
+	c.assert("ID 回填", id != nil, "")
+
+	// 读回验证
+	m2 := model.NewModel(&TimeFmtModel{})
+	err = m2.Find(id)
+	c.ok("读回模型", err)
+
+	// 毫秒戳：2026 年约 1.76e12
+	millis, okMillis := m2.GetAttribute("created_milli").(int64)
+	c.assert("毫秒戳为int64", okMillis, fmt.Sprintf("type=%T", m2.GetAttribute("created_milli")))
+	c.assert("毫秒戳量级正确(1e12~1e13)", okMillis && millis > 1_000_000_000_000 && millis < 10_000_000_000_000,
+		fmt.Sprintf("millis=%v", m2.GetAttribute("created_milli")))
+
+	// 纳秒戳：约 1.76e18
+	nanos, okNanos := m2.GetAttribute("created_nano").(int64)
+	c.assert("纳秒戳量级正确(1e17~1e19)", okNanos && nanos > 100_000_000_000_000_000 && nanos < 9_000_000_000_000_000_000,
+		fmt.Sprintf("nanos=%v", m2.GetAttribute("created_nano")))
+
+	// 一致性：纳秒戳 ≈ 毫秒戳 × 1e6（容差 1 秒内）
+	if okMillis && okNanos {
+		diff := nanos/1_000_000 - millis
+		if diff < 0 {
+			diff = -diff
+		}
+		c.assert("毫秒/纳秒戳一致(±1s)", diff <= 1000, fmt.Sprintf("diff=%dms", diff))
+	}
+
+	// 自定义格式：yyyy-MM-dd（读取时日期字符串可能被智能转换为 time.Time，统一按字符串判断）
+	dayStr := fmt.Sprintf("%v", m2.GetAttribute("day"))
+	dayOK := len(dayStr) >= 10 && dayStr[4] == '-' && dayStr[7] == '-'
+	c.assert("day 格式为 2006-01-02", dayOK, fmt.Sprintf("day=%q", dayStr))
+
+	// 毫秒精度字符串：含 .xxx 部分
+	tsStr := fmt.Sprintf("%v", m2.GetAttribute("ts_milli"))
+	c.assert("ts_milli 含毫秒部分", strings.Contains(tsStr, "."), fmt.Sprintf("ts=%q", tsStr))
+
+	torm.Table("e2e_timefmt").Delete()
+	return nil
+}
+
 // =============================================================================
 // 驱动配置
 // =============================================================================
@@ -1696,6 +1764,7 @@ func runOne(driver string) int {
 		level12ReadWriteSplit,
 		level13Scenarios,
 		level14EventsAccessors,
+		level15TimeFormats,
 	} {
 		if err := fn(c); err != nil {
 			fmt.Printf("  ✗ 级别中断: %v\n", err)

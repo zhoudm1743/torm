@@ -29,6 +29,8 @@ type TimeFieldInfo struct {
 	FieldType    reflect.Type // 字段类型
 	IsCreateTime bool         // 是否为创建时间字段
 	IsUpdateTime bool         // 是否为更新时间字段
+	Precision    string       // 精度: ""(秒) / "milli" / "nano"
+	Format       string       // 自定义格式化布局（string 类型），空则按精度取默认布局
 }
 
 // AnalyzeModelTimeFields 分析模型的时间字段
@@ -63,8 +65,8 @@ func (tfm *TimeFieldManager) AnalyzeModelTimeFields(modelInstance interface{}) [
 
 // analyzeField 分析单个字段
 func (tfm *TimeFieldManager) analyzeField(field reflect.StructField) *TimeFieldInfo {
-	// 检查是否为时间字段
-	isCreateTime, isUpdateTime := tfm.checkTimeFieldTags(field)
+	// 检查是否为时间字段（含精度/格式后缀）
+	isCreateTime, isUpdateTime, precision, format := tfm.parseTimeFieldTags(field)
 
 	if !isCreateTime && !isUpdateTime {
 		return nil
@@ -83,7 +85,110 @@ func (tfm *TimeFieldManager) analyzeField(field reflect.StructField) *TimeFieldI
 		FieldType:    field.Type,
 		IsCreateTime: isCreateTime,
 		IsUpdateTime: isUpdateTime,
+		Precision:    precision,
+		Format:       format,
 	}
+}
+
+// parseTimeTagPart 解析单个torm标签片段（大小写敏感处理，自定义格式布局需要保留原始大小写）
+// 支持: auto_create_time / auto_create_time:milli / auto_create_time:nano /
+//
+//	auto_create_time:unix / auto_create_time:unixmilli / auto_create_time:unixnano /
+//	auto_create_time:format=2006-01-02
+func (tfm *TimeFieldManager) parseTimeTagPart(part string) (isCreate, isUpdate bool, precision, format string) {
+	head := part
+	suffix := ""
+	if idx := strings.Index(part, ":"); idx >= 0 {
+		head = part[:idx]
+		suffix = part[idx+1:]
+	}
+
+	headLower := strings.ToLower(strings.TrimSpace(head))
+
+	for _, tag := range []string{
+		"auto_create_time", "create_time", "created_at", "auto_created_at",
+		"autocreate_time", "autocreatetime", "auto_create", "autocreate",
+	} {
+		if headLower == tag {
+			isCreate = true
+			break
+		}
+	}
+	for _, tag := range []string{
+		"auto_update_time", "update_time", "updated_at", "auto_updated_at",
+		"autoupdate_time", "autoupdatetime", "auto_update", "autoupdate",
+	} {
+		if headLower == tag {
+			isUpdate = true
+			break
+		}
+	}
+
+	if !isCreate && !isUpdate {
+		return false, false, "", ""
+	}
+
+	suffix = strings.TrimSpace(suffix)
+	if suffix == "" {
+		return isCreate, isUpdate, "", ""
+	}
+
+	// format=自定义布局（保留原始大小写）
+	if strings.HasPrefix(suffix, "format=") {
+		return isCreate, isUpdate, "", strings.TrimPrefix(suffix, "format=")
+	}
+
+	switch strings.ToLower(suffix) {
+	case "milli", "unixmilli":
+		precision = "milli"
+	case "nano", "unixnano":
+		precision = "nano"
+	case "unix":
+		precision = ""
+	}
+	return isCreate, isUpdate, precision, format
+}
+
+// parseTimeFieldTags 解析字段的时间标签（torm标签 + 旧式独立标签），返回时间标记/精度/格式
+func (tfm *TimeFieldManager) parseTimeFieldTags(field reflect.StructField) (isCreate, isUpdate bool, precision, format string) {
+	// 解析torm标签（逗号分隔，自定义格式布局中不能包含逗号）
+	if tormTag := field.Tag.Get("torm"); tormTag != "" {
+		for _, part := range strings.Split(tormTag, ",") {
+			c, u, p, f := tfm.parseTimeTagPart(part)
+			if c {
+				isCreate = true
+			}
+			if u {
+				isUpdate = true
+			}
+			if p != "" {
+				precision = p
+			}
+			if f != "" {
+				format = f
+			}
+		}
+	}
+
+	// 旧式独立标签（无后缀能力）
+	if !isCreate {
+		for _, tag := range []string{"autoCreateTime", "AutoCreateTime", "auto_create_time"} {
+			if field.Tag.Get(tag) != "" {
+				isCreate = true
+				break
+			}
+		}
+	}
+	if !isUpdate {
+		for _, tag := range []string{"autoUpdateTime", "AutoUpdateTime", "auto_update_time"} {
+			if field.Tag.Get(tag) != "" {
+				isUpdate = true
+				break
+			}
+		}
+	}
+
+	return isCreate, isUpdate, precision, format
 }
 
 // checkTimeFieldTags 检查时间字段标签
@@ -231,13 +336,13 @@ func (tfm *TimeFieldManager) ProcessInsertData(data map[string]interface{}, time
 		if fieldInfo.IsCreateTime {
 			// 对于创建时间字段，总是设置当前时间（如果用户没有设置的话）
 			if _, exists := result[fieldInfo.ColumnName]; !exists {
-				result[fieldInfo.ColumnName] = tfm.convertToFieldType(now, fieldInfo.FieldType)
+				result[fieldInfo.ColumnName] = tfm.convertByFieldInfo(now, fieldInfo)
 			}
 		}
 
 		if fieldInfo.IsUpdateTime {
 			// 对于更新时间字段，在插入时也设置当前时间
-			result[fieldInfo.ColumnName] = tfm.convertToFieldType(now, fieldInfo.FieldType)
+			result[fieldInfo.ColumnName] = tfm.convertByFieldInfo(now, fieldInfo)
 		}
 	}
 
@@ -261,7 +366,7 @@ func (tfm *TimeFieldManager) ProcessUpdateData(data map[string]interface{}, time
 	for _, fieldInfo := range timeFields {
 		if fieldInfo.IsUpdateTime {
 			// 对于更新时间字段，总是设置当前时间
-			result[fieldInfo.ColumnName] = tfm.convertToFieldType(now, fieldInfo.FieldType)
+			result[fieldInfo.ColumnName] = tfm.convertByFieldInfo(now, fieldInfo)
 		}
 		// 创建时间字段在更新时不处理
 	}
@@ -269,38 +374,51 @@ func (tfm *TimeFieldManager) ProcessUpdateData(data map[string]interface{}, time
 	return result
 }
 
-// convertToFieldType 将时间转换为字段对应的类型
-func (tfm *TimeFieldManager) convertToFieldType(t time.Time, fieldType reflect.Type) interface{} {
-	// 处理指针类型
+// defaultLayoutByPrecision 按精度返回默认格式化布局
+func defaultLayoutByPrecision(precision string) string {
+	switch precision {
+	case "milli":
+		return "2006-01-02 15:04:05.000"
+	case "nano":
+		return "2006-01-02 15:04:05.000000000"
+	default:
+		return "2006-01-02 15:04:05"
+	}
+}
+
+// convertByFieldInfo 按字段信息转换时间值（支持精度档位与自定义格式）
+func (tfm *TimeFieldManager) convertByFieldInfo(t time.Time, info TimeFieldInfo) interface{} {
+	fieldType := info.FieldType
 	isPtr := fieldType.Kind() == reflect.Ptr
 	if isPtr {
 		fieldType = fieldType.Elem()
+	}
+
+	layout := info.Format
+	if layout == "" {
+		layout = defaultLayoutByPrecision(info.Precision)
 	}
 
 	var result interface{}
 
 	switch fieldType.Kind() {
 	case reflect.String:
-		// 转换为字符串格式
-		result = t.Format("2006-01-02 15:04:05")
+		result = t.Format(layout)
 	case reflect.Int64:
-		// 转换为Unix时间戳（秒）
-		result = t.Unix()
+		result = tfm.unixByPrecision(t, info.Precision)
 	case reflect.Int:
-		// 转换为Unix时间戳（秒）
-		result = int(t.Unix())
+		result = int(tfm.unixByPrecision(t, info.Precision))
 	case reflect.Struct:
-		// 检查是否是time.Time
 		if fieldType.PkgPath() == "time" && fieldType.Name() == "Time" {
+			// time.Time 原样传递，由驱动处理
 			result = t
 		} else {
-			result = t.Format("2006-01-02 15:04:05")
+			result = t.Format(layout)
 		}
 	default:
 		result = t
 	}
 
-	// 如果是指针类型，返回指针
 	if isPtr {
 		resultValue := reflect.ValueOf(result)
 		ptr := reflect.New(resultValue.Type())
@@ -309,6 +427,23 @@ func (tfm *TimeFieldManager) convertToFieldType(t time.Time, fieldType reflect.T
 	}
 
 	return result
+}
+
+// unixByPrecision 按精度返回Unix时间戳（秒/毫秒/纳秒）
+func (tfm *TimeFieldManager) unixByPrecision(t time.Time, precision string) int64 {
+	switch precision {
+	case "milli":
+		return t.UnixMilli()
+	case "nano":
+		return t.UnixNano()
+	default:
+		return t.Unix()
+	}
+}
+
+// convertToFieldType 将时间转换为字段对应的类型
+func (tfm *TimeFieldManager) convertToFieldType(t time.Time, fieldType reflect.Type) interface{} {
+	return tfm.convertByFieldInfo(t, TimeFieldInfo{FieldType: fieldType})
 }
 
 // ParseTimeValue 解析时间值（从数据库读取时使用）

@@ -1347,27 +1347,16 @@ func (m *BaseModel) prepareForInsert() map[string]interface{} {
 		data[key] = value
 	}
 
-	// 处理时间戳字段
-	// - 结构体模型按声明的时间字段注入（create 标签只注入 created_at）
+	// 处理时间字段：
+	// - 结构体模型完全由 ProcessInsertData 按声明的时间字段转换写入，
+	//   不再按 config.CreatedAtCol 注入裸 time.Time（会污染最后一个时间字段，
+	//   且 parseFieldTag 遇到多个时间字段时 CreatedAtCol 会被覆盖成最后一列）
 	// - 非结构体模型（表名/配置创建）保持成对注入，兼容既有的裸表用法
-	if m.config.Timestamps && len(m.timeFields) > 0 {
-		now := time.Now()
-		for _, tf := range m.timeFields {
-			if tf.IsCreateTime {
-				data[m.config.CreatedAtCol] = now
-			}
-			if tf.IsUpdateTime {
-				data[m.config.UpdatedAtCol] = now
-			}
-		}
-	} else if m.config.Timestamps && !m.structBased {
+	if m.config.Timestamps && !m.structBased && len(m.timeFields) == 0 {
 		now := time.Now()
 		data[m.config.CreatedAtCol] = now
 		data[m.config.UpdatedAtCol] = now
-	}
-
-	// 处理时间字段管理
-	if m.timeManager != nil && len(m.timeFields) > 0 {
+	} else if m.timeManager != nil && len(m.timeFields) > 0 {
 		data = m.timeManager.ProcessInsertData(data, m.timeFields)
 	}
 
@@ -1382,19 +1371,21 @@ func (m *BaseModel) prepareForUpdate() map[string]interface{} {
 	// 只获取脏数据
 	data := m.getDirtyInternal()
 
-	// 如果没有脏数据，返回空
+	// 如果没有脏数据，仅当存在更新时间字段时补一个 updated_at
 	if len(data) == 0 {
-		// 但如果启用了时间戳且会注入 updated_at，仍然需要更新
-		if m.config.Timestamps && (m.hasUpdateTimeField() || !m.structBased) {
-			data = make(map[string]interface{})
-			data[m.config.UpdatedAtCol] = time.Now()
-		} else {
-			return data
+		if tf, ok := m.findUpdateTimeField(); ok {
+			data = map[string]interface{}{
+				tf.ColumnName: m.convertTimeValue(tf),
+			}
 		}
+		return data
 	}
 
-	// 处理时间戳字段（结构体模型仅在有 update 标签时注入）
-	if m.config.Timestamps && (m.hasUpdateTimeField() || !m.structBased) {
+	// 处理时间字段（结构体模型按声明的 update 字段转换注入）
+	if tf, ok := m.findUpdateTimeField(); ok {
+		data[tf.ColumnName] = m.convertTimeValue(tf)
+	} else if m.config.Timestamps && !m.structBased {
+		// 非结构体模型保持原行为
 		data[m.config.UpdatedAtCol] = time.Now()
 	}
 
@@ -1404,6 +1395,26 @@ func (m *BaseModel) prepareForUpdate() map[string]interface{} {
 	}
 
 	return data
+}
+
+// findUpdateTimeField 返回第一个声明的更新时间字段
+func (m *BaseModel) findUpdateTimeField() (db.TimeFieldInfo, bool) {
+	for _, tf := range m.timeFields {
+		if tf.IsUpdateTime {
+			return tf, true
+		}
+	}
+	return db.TimeFieldInfo{}, false
+}
+
+// convertTimeValue 按字段信息转换当前时间
+func (m *BaseModel) convertTimeValue(tf db.TimeFieldInfo) interface{} {
+	if m.timeManager == nil {
+		return time.Now()
+	}
+	return m.timeManager.ProcessInsertData(map[string]interface{}{}, []db.TimeFieldInfo{
+		{ColumnName: tf.ColumnName, FieldType: tf.FieldType, IsCreateTime: true, Precision: tf.Precision, Format: tf.Format},
+	})[tf.ColumnName]
 }
 
 // hasUpdateTimeField 检查模型是否声明了更新时间字段
