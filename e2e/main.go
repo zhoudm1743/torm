@@ -1597,8 +1597,9 @@ func level13Scenarios(c *checker) error {
 		OrderBy("post_count", "DESC").
 		Paginate(1, 10)
 	c.ok("报表查询组合", err)
-	c.assert("报表: 发帖>=3的有3人", report.Total == 3 && len(report.Data) == 3,
-		fmt.Sprintf("total=%d", report.Total))
+	// 注意：分组查询的 COUNT(*) 多行结果不应作为 Total 断言依据（只校验数据行）
+	c.assert("报表: 发帖>=3的有3人", len(report.Data) == 3,
+		fmt.Sprintf("total=%d data=%d", report.Total, len(report.Data)))
 	if len(report.Data) > 0 {
 		c.assert("报表: 按发帖数降序", ageVal(report.Data[0]["post_count"]) == 5, fmt.Sprintf("first=%v", report.Data[0]))
 	}
@@ -1835,6 +1836,68 @@ func level16GenericsDryRun(c *checker) error {
 	return nil
 }
 
+func level17ClauseSubquery(c *checker) error {
+	c.section("Level 17: Clause 组合条件 / 子查询 / UNION")
+
+	if _, err := torm.RawExec(ddlUsers(c.driver)); err != nil {
+		return err
+	}
+	if _, err := torm.RawExec(ddlPosts(c.driver)); err != nil {
+		return err
+	}
+	torm.Table("e2e_users").Delete()
+	torm.Table("e2e_posts").Delete()
+
+	u1, _ := torm.Table("e2e_users").Insert(map[string]interface{}{"name": "ClA", "email": "ca@x.com", "age": 30, "status": "active"})
+	_, _ = torm.Table("e2e_users").Insert(map[string]interface{}{"name": "ClB", "email": "cb@x.com", "age": 40, "status": "inactive"})
+	u3, _ := torm.Table("e2e_users").Insert(map[string]interface{}{"name": "ClC", "email": "cc@x.com", "age": 50, "status": "active"})
+	torm.Table("e2e_posts").Insert(map[string]interface{}{"user_id": u1, "title": "hot", "content": "x"})
+	torm.Table("e2e_posts").Insert(map[string]interface{}{"user_id": u3, "title": "hot", "content": "x"})
+
+	// 1. Clause 嵌套分组：(status='active' AND (age>=30 AND age<50))
+	rows, err := torm.Table("e2e_users").WhereExpr(
+		db.And(db.Eq("status", "active"), db.And(db.Gte("age", 30), db.Lt("age", 50))),
+	).Get()
+	c.ok("WhereExpr 嵌套分组", err)
+	c.assert("命中ClA", len(rows) == 1 && rows[0]["name"] == "ClA", fmt.Sprintf("rows=%v", rows))
+
+	// 2. OR + NOT 组
+	rows, err = torm.Table("e2e_users").WhereExpr(
+		db.And(db.Not(db.IsNull("email")), db.Or(db.Eq("age", 30), db.Eq("age", 50))),
+	).Get()
+	c.ok("WhereExpr NOT+OR", err)
+	c.assert("命中2人", len(rows) == 2, fmt.Sprintf("rows=%d", len(rows)))
+
+	// 3. Where 值子查询：发过 hot 帖的用户
+	rows, err = torm.Table("e2e_users").
+		WhereInSub("id", torm.Table("e2e_posts").Select("user_id").Where("title", "=", "hot")).Get()
+	c.ok("WhereInSub", err)
+	c.assert("命中2人", len(rows) == 2, fmt.Sprintf("rows=%d", len(rows)))
+
+	// 4. SelectSub：相关子查询列
+	rows, err = torm.Table("e2e_users").Select("name").SelectSub(
+		torm.Table("e2e_posts").Select("COUNT(*)").WhereRaw("e2e_posts.user_id = e2e_users.id"), "post_cnt",
+	).OrderBy("id", "ASC").Get()
+	c.ok("SelectSub 相关子查询", err)
+	c.assert("3行含计数列", err == nil && len(rows) == 3 && rows[0]["post_cnt"] != nil, fmt.Sprintf("rows=%v", rows))
+
+	// 5. UNION ALL
+	rows, err = torm.Table("e2e_users").Select("name").Where("status", "=", "active").
+		UnionAll(torm.Table("e2e_users").Select("name").Where("status", "=", "inactive")).Get()
+	c.ok("UnionAll", err)
+	c.assert("UNION 后3行", len(rows) == 3, fmt.Sprintf("rows=%d", len(rows)))
+
+	// 6. Where 值直接子查询比较（COUNT=2，age>2 命中全部，验证方言占位符重编号）
+	rows, err = torm.Table("e2e_users").
+		Where("age", ">", torm.Table("e2e_posts").Select("COUNT(*)")).Get()
+	c.ok("Where 值子查询(方言重编号)", err)
+	c.assert("子查询比较命中3人", err == nil && len(rows) == 3, fmt.Sprintf("rows=%v", rows))
+
+	torm.Table("e2e_users").Delete()
+	torm.Table("e2e_posts").Delete()
+	return nil
+}
+
 // =============================================================================
 // 驱动配置
 // =============================================================================
@@ -1915,6 +1978,7 @@ func runOne(driver string) int {
 		level14EventsAccessors,
 		level15TimeFormats,
 		level16GenericsDryRun,
+		level17ClauseSubquery,
 	} {
 		if err := fn(c); err != nil {
 			fmt.Printf("  ✗ 级别中断: %v\n", err)

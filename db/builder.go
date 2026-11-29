@@ -76,6 +76,12 @@ type QueryBuilder struct {
 	timeManager *TimeFieldManager
 	timeFields  []TimeFieldInfo
 
+	// UNION 子句
+	unions []unionEntry
+
+	// forceQuestion 强制 ? 占位符风格（子查询以中性风格构建后由外层重编号）
+	forceQuestion bool
+
 	// 上下文
 	ctx        context.Context
 	baseCtx    context.Context    // 基础上下文，用于派生超时/截止上下文
@@ -143,6 +149,7 @@ func (qb *QueryBuilder) resetQueryBuilder() {
 	qb.groupByColumns = qb.groupByColumns[:0]
 	qb.havingConditions = qb.havingConditions[:0]
 	qb.timeFields = qb.timeFields[:0]
+	qb.unions = nil
 
 	// 重置缓存相关字段
 	qb.cacheEnabled = false
@@ -1115,6 +1122,75 @@ func (qb *QueryBuilder) PreviewDelete() (string, []interface{}) {
 	return qb.buildDeleteSQL()
 }
 
+// WhereExpr 组合条件表达式（Clause 层入口）：编译为分组片段落入 WHERE
+func (qb *QueryBuilder) WhereExpr(e Expr) *QueryBuilder {
+	if e == nil {
+		return qb
+	}
+	fragment, values := e.build()
+	qb.whereConditions = append(qb.whereConditions, WhereCondition{Raw: fragment, Values: values, Logic: "AND"})
+	return qb
+}
+
+// OrWhereExpr 组合条件表达式，OR 连接
+func (qb *QueryBuilder) OrWhereExpr(e Expr) *QueryBuilder {
+	if e == nil {
+		return qb
+	}
+	fragment, values := e.build()
+	qb.whereConditions = append(qb.whereConditions, WhereCondition{Raw: fragment, Values: values, Logic: "OR"})
+	return qb
+}
+
+// HavingExpr HAVING 组合条件表达式
+func (qb *QueryBuilder) HavingExpr(e Expr) *QueryBuilder {
+	if e == nil {
+		return qb
+	}
+	fragment, values := e.build()
+	qb.havingConditions = append(qb.havingConditions, WhereCondition{Raw: fragment, Values: values, Logic: "AND"})
+	return qb
+}
+
+// WhereInSub WHERE col IN (子查询)
+func (qb *QueryBuilder) WhereInSub(col string, sub *QueryBuilder) *QueryBuilder {
+	subSQL, subArgs := subQuestionSQL(sub)
+	processedSQL := qb.processPlaceholders(subSQL, 0)
+	qb.whereConditions = append(qb.whereConditions, WhereCondition{
+		Raw: fmt.Sprintf("%s IN (%s)", col, processedSQL), Values: subArgs, Logic: "AND",
+	})
+	return qb
+}
+
+// SelectSub SELECT (子查询) AS 别名
+func (qb *QueryBuilder) SelectSub(sub *QueryBuilder, alias string) *QueryBuilder {
+	subSQL, subArgs := subQuestionSQL(sub)
+	qb.selectRaws = append(qb.selectRaws, QuerySelectRaw{
+		Raw: fmt.Sprintf("(%s) AS %s", subSQL, alias), Bindings: subArgs,
+	})
+	return qb
+}
+
+// unionEntry UNION 子句
+type unionEntry struct {
+	qb  *QueryBuilder
+	all bool
+}
+
+// Union 与另一个查询做 UNION（去重）
+func (qb *QueryBuilder) Union(other *QueryBuilder) *QueryBuilder { return qb.addUnion(other, false) }
+
+// UnionAll 与另一个查询做 UNION ALL（不去重）
+func (qb *QueryBuilder) UnionAll(other *QueryBuilder) *QueryBuilder { return qb.addUnion(other, true) }
+
+func (qb *QueryBuilder) addUnion(other *QueryBuilder, all bool) *QueryBuilder {
+	if other == nil {
+		return qb
+	}
+	qb.unions = append(qb.unions, unionEntry{qb: other, all: all})
+	return qb
+}
+
 // GetRaw 执行查询并返回原始数据（不应用访问器处理）
 func (qb *QueryBuilder) GetRaw() ([]map[string]interface{}, error) {
 	// 如果启用了缓存并且不在事务中，尝试从缓存获取
@@ -1647,6 +1723,13 @@ func (qb *QueryBuilder) buildSelectSQL() (string, []interface{}) {
 					args = append(args, condition.Values...)
 					argIndex += len(condition.Values)
 				}
+			} else if sub, ok := condition.Value.(*QueryBuilder); ok {
+				// 值是子查询：以 ? 风格构建后按当前方言重编号内联
+				subSQL, subArgs := subQuestionSQL(sub)
+				processedSQL := qb.processPlaceholders(subSQL, argIndex)
+				sql.WriteString(fmt.Sprintf("%s %s (%s)", condition.Column, condition.Operator, processedSQL))
+				args = append(args, subArgs...)
+				argIndex += len(subArgs)
 			} else {
 				placeholder := qb.buildPlaceholder(argIndex)
 				sql.WriteString(fmt.Sprintf("%s %s %s", condition.Column, condition.Operator, placeholder))
@@ -1688,6 +1771,13 @@ func (qb *QueryBuilder) buildSelectSQL() (string, []interface{}) {
 					args = append(args, condition.Values...)
 					argIndex += len(condition.Values)
 				}
+			} else if sub, ok := condition.Value.(*QueryBuilder); ok {
+				// 值是子查询：以 ? 风格构建后按当前方言重编号内联
+				subSQL, subArgs := subQuestionSQL(sub)
+				processedSQL := qb.processPlaceholders(subSQL, argIndex)
+				sql.WriteString(fmt.Sprintf("%s %s (%s)", condition.Column, condition.Operator, processedSQL))
+				args = append(args, subArgs...)
+				argIndex += len(subArgs)
 			} else {
 				placeholder := qb.buildPlaceholder(argIndex)
 				sql.WriteString(fmt.Sprintf("%s %s %s", condition.Column, condition.Operator, placeholder))
@@ -1763,6 +1853,20 @@ func (qb *QueryBuilder) buildSelectSQL() (string, []interface{}) {
 		}
 	}
 
+	// UNION 子句：子查询以 ? 风格构建后按当前方言重编号追加
+	for _, u := range qb.unions {
+		usql, uargs := subQuestionSQL(u.qb)
+		processed := qb.processPlaceholders(usql, argIndex)
+		if u.all {
+			sql.WriteString(" UNION ALL ")
+		} else {
+			sql.WriteString(" UNION ")
+		}
+		sql.WriteString(processed)
+		args = append(args, uargs...)
+		argIndex += len(uargs)
+	}
+
 	return sql.String(), args
 }
 
@@ -1833,6 +1937,13 @@ func (qb *QueryBuilder) buildUpdateSQL(data map[string]interface{}) (string, []i
 					args = append(args, condition.Values...)
 					argIndex += len(condition.Values)
 				}
+			} else if sub, ok := condition.Value.(*QueryBuilder); ok {
+				// 值是子查询：以 ? 风格构建后按当前方言重编号内联
+				subSQL, subArgs := subQuestionSQL(sub)
+				processedSQL := qb.processPlaceholders(subSQL, argIndex)
+				sql.WriteString(fmt.Sprintf("%s %s (%s)", condition.Column, condition.Operator, processedSQL))
+				args = append(args, subArgs...)
+				argIndex += len(subArgs)
 			} else {
 				placeholder := qb.buildPlaceholder(argIndex)
 				sql.WriteString(fmt.Sprintf("%s %s %s", condition.Column, condition.Operator, placeholder))
@@ -1869,6 +1980,13 @@ func (qb *QueryBuilder) buildDeleteSQL() (string, []interface{}) {
 					args = append(args, condition.Values...)
 					argIndex += len(condition.Values)
 				}
+			} else if sub, ok := condition.Value.(*QueryBuilder); ok {
+				// 值是子查询：以 ? 风格构建后按当前方言重编号内联
+				subSQL, subArgs := subQuestionSQL(sub)
+				processedSQL := qb.processPlaceholders(subSQL, argIndex)
+				sql.WriteString(fmt.Sprintf("%s %s (%s)", condition.Column, condition.Operator, processedSQL))
+				args = append(args, subArgs...)
+				argIndex += len(subArgs)
 			} else {
 				placeholder := qb.buildPlaceholder(argIndex)
 				sql.WriteString(fmt.Sprintf("%s %s %s", condition.Column, condition.Operator, placeholder))
@@ -2325,6 +2443,9 @@ func (qb *QueryBuilder) isSliceOrArray(value interface{}) bool {
 
 // getDriverName 获取数据库驱动名称
 func (qb *QueryBuilder) getDriverName() string {
+	if qb.forceQuestion {
+		return ""
+	}
 	conn, err := qb.getConnection()
 	if err != nil {
 		return ""
@@ -3303,6 +3424,7 @@ func (qb *QueryBuilder) Clone() *QueryBuilder {
 		baseCtx:          qb.baseCtx,
 		timeManager:      qb.timeManager,
 		timeFields:       make([]TimeFieldInfo, len(qb.timeFields)),
+		unions:           append([]unionEntry(nil), qb.unions...),
 	}
 
 	// 复制切片内容
