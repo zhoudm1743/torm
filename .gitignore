@@ -4,3 +4,4 @@ tests/
 *.log
 examples/
 .kiro/*benchmark/testdata/
+benchmark/benchmark.test
