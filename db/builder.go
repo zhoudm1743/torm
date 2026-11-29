@@ -454,8 +454,16 @@ func (qb *QueryBuilder) Where(args ...interface{}) *QueryBuilder {
 			}
 		}
 	case 3:
-		// Where("name", "=", value)
-		if column, ok := args[0].(string); ok {
+		// 区分两种形态（含 ? 占位符的是 SQL+多值，否则是 列名/操作符/值）：
+		//   Where("a = ? AND b = ?", v1, v2)
+		//   Where("name", "=", value)
+		if sql, ok := args[0].(string); ok && strings.Contains(sql, "?") {
+			qb.whereConditions = append(qb.whereConditions, WhereCondition{
+				Raw:    sql,
+				Values: args[1:],
+				Logic:  "AND",
+			})
+		} else if column, ok := args[0].(string); ok {
 			if operator, ok := args[1].(string); ok {
 				qb.whereConditions = append(qb.whereConditions, WhereCondition{
 					Column:   column,
@@ -520,7 +528,14 @@ func (qb *QueryBuilder) OrWhere(args ...interface{}) *QueryBuilder {
 			}
 		}
 	case 3:
-		if column, ok := args[0].(string); ok {
+		// 同 Where：含 ? 占位符的是 SQL+多值，否则是 列名/操作符/值
+		if sql, ok := args[0].(string); ok && strings.Contains(sql, "?") {
+			qb.whereConditions = append(qb.whereConditions, WhereCondition{
+				Raw:    sql,
+				Values: args[1:],
+				Logic:  "OR",
+			})
+		} else if column, ok := args[0].(string); ok {
 			if operator, ok := args[1].(string); ok {
 				qb.whereConditions = append(qb.whereConditions, WhereCondition{
 					Column:   column,
