@@ -72,6 +72,8 @@ type ModelColumn struct {
 	FulltextIndex bool   // 全文索引
 	SpatialIndex  bool   // 空间索引
 	IndexType     string // 索引类型: "btree", "hash", "rtree"
+	IndexGroup    string // 复合索引组名（多个字段使用相同的 index:组名 时合并为一个复合索引）
+	UniqueGroup   string // 复合唯一索引组名（多个字段使用相同的 unique_index:组名 时合并为一个复合唯一索引）
 
 	// 外键相关
 	ForeignKey string // 外键表.字段

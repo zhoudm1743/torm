@@ -549,6 +549,47 @@ func (am *AutoMigrator) createIndexes(tableName string, columns []ModelColumn, d
 		}
 	}
 
+	// 复合索引：相同组名的列合并为一个索引（成员顺序为字段声明顺序）
+	uniqueGroups := make(map[string][]string)
+	indexGroups := make(map[string][]string)
+	for _, col := range columns {
+		if col.UniqueGroup != "" {
+			uniqueGroups[col.UniqueGroup] = append(uniqueGroups[col.UniqueGroup], col.Name)
+		}
+		if col.IndexGroup != "" {
+			indexGroups[col.IndexGroup] = append(indexGroups[col.IndexGroup], col.Name)
+		}
+	}
+	for name, cols := range uniqueGroups {
+		if len(cols) < 2 {
+			// 单列组与单列 unique 语义相同，由列级 UNIQUE 约束覆盖
+			continue
+		}
+		quoted := make([]string, len(cols))
+		for i, c := range cols {
+			quoted[i] = am.quoteIdentifier(c, driver)
+		}
+		sql := fmt.Sprintf("CREATE UNIQUE INDEX %s ON %s (%s)",
+			am.quoteIdentifier(name, driver), am.quoteIdentifier(tableName, driver), strings.Join(quoted, ", "))
+		if _, err := am.connection.Exec(sql); err != nil {
+			return fmt.Errorf("创建复合唯一索引 %s 失败: %w", name, err)
+		}
+	}
+	for name, cols := range indexGroups {
+		if len(cols) < 2 {
+			continue
+		}
+		quoted := make([]string, len(cols))
+		for i, c := range cols {
+			quoted[i] = am.quoteIdentifier(c, driver)
+		}
+		sql := fmt.Sprintf("CREATE INDEX %s ON %s (%s)",
+			am.quoteIdentifier(name, driver), am.quoteIdentifier(tableName, driver), strings.Join(quoted, ", "))
+		if _, err := am.connection.Exec(sql); err != nil {
+			return fmt.Errorf("创建复合索引 %s 失败: %w", name, err)
+		}
+	}
+
 	return nil
 }
 

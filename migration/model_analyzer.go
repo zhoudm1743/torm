@@ -414,11 +414,24 @@ func (ma *ModelAnalyzer) ParseTormKeyValue(part string, column *ModelColumn) err
 	case "generated":
 		// 生成列，值可以是 "virtual" 或 "stored"
 		column.Generated = strings.ToLower(value)
-	case "index":
-		// 带类型的索引: index:btree, index:hash, index:rtree
+	case "index", "idx":
+		// index:btree/hash/rtree 为索引类型；
+		// 其他值视为复合索引组名（多个字段同组名合并为复合索引）
 		column.Index = true
 		if value != "" {
-			column.IndexType = strings.ToLower(value)
+			switch strings.ToLower(value) {
+			case "btree", "hash", "rtree":
+				column.IndexType = strings.ToLower(value)
+			default:
+				column.IndexGroup = value
+			}
+		}
+	case "unique_index", "uniqueindex":
+		// 复合唯一索引组名: unique_index:uk_user_email
+		// 无组名时退化为单列唯一
+		column.Unique = true
+		if value != "" {
+			column.UniqueGroup = value
 		}
 	case "length", "len":
 		// 长度的别名支持
@@ -477,7 +490,15 @@ func (ma *ModelAnalyzer) ParseTormKeyValue(part string, column *ModelColumn) err
 func (ma *ModelAnalyzer) ParseTormFlag(flag string, column *ModelColumn) {
 	flag = strings.ToLower(flag)
 
-	switch flag {
+	// 拆分 key:value（value 可能为索引类型、复合索引组名、默认值等）
+	key := flag
+	value := ""
+	if idx := strings.Index(flag, ":"); idx >= 0 {
+		key = flag[:idx]
+		value = flag[idx+1:]
+	}
+
+	switch key {
 	case "primary_key", "pk", "primary", "primarykey":
 		column.PrimaryKey = true
 	case "auto_increment", "autoincrement", "auto_inc", "autoinc":
@@ -525,8 +546,24 @@ func (ma *ModelAnalyzer) ParseTormFlag(flag string, column *ModelColumn) {
 		// 二进制存储
 		column.Binary = true
 	case "index", "idx":
-		// 普通索引标记
+		// 普通索引标记；带值时 index:组名 作为复合索引组名（index:btree 等仍为索引类型）
 		column.Index = true
+		switch value {
+		case "btree", "hash", "rtree":
+			column.IndexType = value
+		case "":
+		default:
+			column.IndexGroup = value
+		}
+	case "unique_index", "uniqueindex":
+		// 复合唯一索引组名: unique_index:uk_user_email。
+		// 只设置组名不设列级 Unique（列级 UNIQUE 会让每列各自唯一，复合约束就失去意义）；
+		// 无组名的裸 unique_index 退化为单列唯一
+		if value != "" {
+			column.UniqueGroup = value
+		} else {
+			column.Unique = true
+		}
 	case "fulltext", "fulltext_index":
 		// 全文索引标记
 		column.FulltextIndex = true
