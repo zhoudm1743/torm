@@ -74,6 +74,7 @@ func TestCompositeUniqueIndexEnforced(t *testing.T) {
 		t.Fatal("复合唯一索引未生效：重复组合插入成功")
 	}
 }
+
 // TestAutoMigratorDryRun Dry Run 模式：DDL 只记录不执行
 func TestAutoMigratorDryRun(t *testing.T) {
 	conn, err := db.NewSQLiteConnection(&db.Config{Driver: "sqlite", Database: ":memory:"}, nil)

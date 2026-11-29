@@ -1197,7 +1197,6 @@ func (qb *QueryBuilder) FirstRaw() (map[string]interface{}, error) {
 	return results[0], nil
 }
 
-
 // Count 计算记录数量
 func (qb *QueryBuilder) Count() (int64, error) {
 	// 备份原始查询配置（defer 恢复，覆盖所有提前返回路径；
