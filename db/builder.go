@@ -2457,6 +2457,16 @@ func (qb *QueryBuilder) getDriverName() string {
 	if qb.forceQuestion {
 		return ""
 	}
+	// 优先从连接配置解析驱动名，不触碰连接池：
+	// 此前每次调用都会经 DefaultManager().Connection() 触发 Ping 健康检查，
+	// 在事务中（池被事务占满）会死锁，且热路径上每次调用白付一次 Ping 往返
+	connName := qb.connectionName
+	if connName == "" {
+		connName = "default"
+	}
+	if cfg, err := DefaultManager().GetConfig(connName); err == nil && cfg != nil {
+		return cfg.GetDriverName()
+	}
 	conn, err := qb.getConnection()
 	if err != nil {
 		return ""
@@ -3377,7 +3387,11 @@ func (qb *QueryBuilder) InsertBatch(data []map[string]interface{}) (int64, error
 	if qb.transaction != nil {
 		result, err = qb.transaction.ExecContext(qb.ctx, sql.String(), args...)
 	} else {
-		result, err = qb.connection.ExecContext(qb.ctx, sql.String(), args...)
+		conn, connErr := qb.getConnection()
+		if connErr != nil {
+			return 0, connErr
+		}
+		result, err = conn.ExecContext(qb.ctx, sql.String(), args...)
 	}
 
 	if err != nil {
