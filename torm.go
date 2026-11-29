@@ -23,7 +23,7 @@ import (
 )
 
 // Version TORM 版本号
-const Version = "1.2.12"
+const Version = "1.4.0"
 
 // GetVersion 返回 TORM 版本号
 func GetVersion() string {
