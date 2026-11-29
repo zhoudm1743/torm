@@ -19,7 +19,7 @@ var (
 func setupXorm(b *testing.B) {
 	b.Helper()
 	xormOnce.Do(func() {
-		engine, err := xorm.NewEngine("sqlite", dsn)
+		engine, err := xorm.NewEngine(sqlDriverName(), dsn)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -142,6 +142,7 @@ func BenchmarkXorm_Insert(b *testing.B) {
 		u := xormUser{
 			Username: "xorm_insert_user", Email: "xorm_insert@example.com",
 			Age: 30, Status: "active",
+			CreatedAt: "2026-01-01 00:00:00", UpdatedAt: "2026-01-01 00:00:00",
 		}
 		if _, err := session.Insert(&u); err != nil {
 			b.Fatal(err)
@@ -185,6 +186,7 @@ func BenchmarkXorm_BatchInsert100(b *testing.B) {
 				Username: fmt.Sprintf("xorm_batch_%d", j),
 				Email:    fmt.Sprintf("xorm_batch_%d@example.com", j),
 				Age:      30, Status: "active",
+				CreatedAt: "2026-01-01 00:00:00", UpdatedAt: "2026-01-01 00:00:00",
 			}
 		}
 		if _, err := session.Insert(&users); err != nil {

@@ -9,14 +9,15 @@ import (
 // 原生 database/sql 基线：所有 ORM 数字的锚点
 
 var (
-	rawInsertSQL = "INSERT INTO users (username, email, age, status, created_at, updated_at) VALUES (?,?,?,?,?,?)"
-	rawNow       = "2006-01-02 15:04:05"
+	rawInsertSQL = fmt.Sprintf("INSERT INTO users (username, email, age, status, created_at, updated_at) VALUES (%s,%s,%s,%s,%s,%s)",
+		placeholder(1), placeholder(2), placeholder(3), placeholder(4), placeholder(5), placeholder(6))
+	rawNow = "2006-01-02 15:04:05"
 )
 
 func BenchmarkRaw_ReadByPK(b *testing.B) {
 	ensureDataset(b)
 	db := openRaw(b)
-	stmt, err := db.Prepare("SELECT id, username, email, age, status, created_at, updated_at FROM users WHERE id = ?")
+	stmt, err := db.Prepare(fmt.Sprintf("SELECT id, username, email, age, status, created_at, updated_at FROM users WHERE id = %s", placeholder(1)))
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -38,7 +39,7 @@ func BenchmarkRaw_ReadByPK(b *testing.B) {
 func BenchmarkRaw_ReadByEmail(b *testing.B) {
 	ensureDataset(b)
 	db := openRaw(b)
-	stmt, err := db.Prepare("SELECT id, username, email, age, status, created_at, updated_at FROM users WHERE email = ?")
+	stmt, err := db.Prepare(fmt.Sprintf("SELECT id, username, email, age, status, created_at, updated_at FROM users WHERE email = %s", placeholder(1)))
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -60,7 +61,7 @@ func BenchmarkRaw_ReadByEmail(b *testing.B) {
 func BenchmarkRaw_ListPage(b *testing.B) {
 	ensureDataset(b)
 	db := openRaw(b)
-	stmt, err := db.Prepare("SELECT id, username, email, age, status, created_at, updated_at FROM users WHERE status = ? ORDER BY id DESC LIMIT 20 OFFSET 40")
+	stmt, err := db.Prepare(fmt.Sprintf("SELECT id, username, email, age, status, created_at, updated_at FROM users WHERE status = %s ORDER BY id DESC LIMIT 20 OFFSET 40", placeholder(1)))
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -87,7 +88,7 @@ func BenchmarkRaw_ListPage(b *testing.B) {
 func BenchmarkRaw_Count(b *testing.B) {
 	ensureDataset(b)
 	db := openRaw(b)
-	stmt, err := db.Prepare("SELECT COUNT(*) FROM users WHERE status = ?")
+	stmt, err := db.Prepare(fmt.Sprintf("SELECT COUNT(*) FROM users WHERE status = %s", placeholder(1)))
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -156,7 +157,7 @@ func BenchmarkRaw_Insert(b *testing.B) {
 func BenchmarkRaw_Update(b *testing.B) {
 	ensureDataset(b)
 	db := openRaw(b)
-	stmt, err := db.Prepare("UPDATE users SET age = 31, updated_at = ? WHERE id = ?")
+	stmt, err := db.Prepare(fmt.Sprintf("UPDATE users SET age = 31, updated_at = %s WHERE id = %s", placeholder(1), placeholder(2)))
 	if err != nil {
 		b.Fatal(err)
 	}

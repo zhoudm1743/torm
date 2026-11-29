@@ -15,10 +15,24 @@ import (
 
 var tormOnce sync.Once
 
-func setupTorm(b *testing.B) {
-	b.Helper()
-	tormOnce.Do(func() {
-		if err := torm.AddConnection("default", &torm.Config{
+func tormBenchConfig() *torm.Config {
+	switch benchDriver {
+	case "mysql":
+		return &torm.Config{
+			Driver: "mysql", Host: "127.0.0.1", Port: 3307,
+			Database: "torm_benchmark", Username: "root", Password: "bench_root_2026",
+			Options:      map[string]string{"parseTime": "true"},
+			MaxOpenConns: 1, MaxIdleConns: 1,
+		}
+	case "postgres":
+		return &torm.Config{
+			Driver: "postgres", Host: "127.0.0.1", Port: 5433,
+			Database: "torm_benchmark", Username: "postgres", Password: "postgres",
+			SSLMode:      "disable",
+			MaxOpenConns: 1, MaxIdleConns: 1,
+		}
+	default:
+		return &torm.Config{
 			Driver:   "sqlite",
 			Database: "file:" + dbPath,
 			Options: map[string]string{
@@ -29,7 +43,14 @@ func setupTorm(b *testing.B) {
 			},
 			MaxOpenConns: 1,
 			MaxIdleConns: 1,
-		}); err != nil {
+		}
+	}
+}
+
+func setupTorm(b *testing.B) {
+	b.Helper()
+	tormOnce.Do(func() {
+		if err := torm.AddConnection("default", tormBenchConfig()); err != nil {
 			b.Fatal(err)
 		}
 		torm.SetLogger(logger.NewNullLogger())
@@ -168,16 +189,74 @@ func BenchmarkTorm_BatchInsert100(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		err := torm.Transaction(func(tx torm.TransactionInterface) error {
-			for j := 0; j < 100; j++ {
-				if _, err := tx.Exec(rawInsertSQL,
-					fmt.Sprintf("torm_batch_%d", j), fmt.Sprintf("torm_batch_%d@example.com", j), 30, "active", now, now); err != nil {
-					return err
+		_ = torm.Transaction(func(tx torm.TransactionInterface) error {
+			rows := make([]map[string]interface{}, 100)
+			for j := range rows {
+				rows[j] = map[string]interface{}{
+					"username":   fmt.Sprintf("torm_batch_%d", j),
+					"email":      fmt.Sprintf("torm_batch_%d@example.com", j),
+					"age":        30,
+					"status":     "active",
+					"created_at": now,
+					"updated_at": now,
 				}
+			}
+			if _, err := torm.Table("users").InTransaction(tx).InsertBatch(rows); err != nil {
+				return err
 			}
 			return errBenchRollback
 		})
-		if err != errBenchRollback {
+	}
+}
+
+// GetInto/FirstInto：强类型扫描路径（benchmark 改进项验证）
+
+func BenchmarkTorm_ReadByPKInto(b *testing.B) {
+	ensureDataset(b)
+	setupTorm(b)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		var u User
+		if err := torm.Table("users").Where("id", "=", benchUserID).FirstInto(&u); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkTorm_ListPageInto(b *testing.B) {
+	ensureDataset(b)
+	setupTorm(b)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		var users []User
+		if err := torm.Table("users").
+			Where("status", "=", "active").
+			OrderBy("id", "desc").
+			Limit(20).Offset(40).
+			GetInto(&users); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkTorm_JoinInto(b *testing.B) {
+	ensureDataset(b)
+	setupTorm(b)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		var rows []PostWithAuthor
+		if err := torm.Table("posts").
+			Select("posts.id", "posts.title", "users.username").
+			Join("users", "users.id", "=", "posts.author_id").
+			OrderBy("posts.id", "desc").
+			Limit(20).
+			GetInto(&rows); err != nil {
 			b.Fatal(err)
 		}
 	}

@@ -43,6 +43,9 @@ type ConnectionStats struct {
 	TotalQueries int64     `json:"total_queries"`
 }
 
+// pingSkipIdleThreshold 连接空闲超过该时长才做 Ping 健康检查
+const pingSkipIdleThreshold = 30 * time.Second
+
 // connectionMeta 连接元数据
 type connectionMeta struct {
 	stats     *ConnectionStats
@@ -156,16 +159,29 @@ func (m *DbManager) Connection(name ...string) (Connection, error) {
 	m.mu.RUnlock()
 
 	if exists {
+		// 近期使用过的连接跳过 Ping 健康检查：
+		// database/sql 会对失效连接返回 driver.ErrBadConn 并自动换连接重试，
+		// 逐次 Ping 在高频查询路径上是一次多余的网络往返
+		//（MySQL 实测每次查询多付 ~1 RTT；空闲超阈值才检查，死连接由驱动重试兜底）
+		metaMu.RLock()
+		lastUsed, hasMeta := time.Time{}, false
+		if meta, ok := connectionMetas[connName]; ok {
+			lastUsed, hasMeta = meta.lastUsed, true
+		}
+		metaMu.RUnlock()
+
 		// 更新使用时间
 		m.updateConnectionMeta(connName)
 
-		// 检查连接健康状态
-		if err := conn.Ping(); err != nil {
-			if m.logger != nil {
-				m.logger.Warn("连接不健康，重新创建", "connection", connName, "error", err)
+		if !hasMeta || time.Since(lastUsed) > pingSkipIdleThreshold {
+			// 检查连接健康状态
+			if err := conn.Ping(); err != nil {
+				if m.logger != nil {
+					m.logger.Warn("连接不健康，重新创建", "connection", connName, "error", err)
+				}
+				m.removeConnection(connName)
+				return m.createConnection(connName)
 			}
-			m.removeConnection(connName)
-			return m.createConnection(connName)
 		}
 
 		return conn, nil

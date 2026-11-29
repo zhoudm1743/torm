@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -25,13 +27,22 @@ var (
 func setupGorm(b *testing.B) {
 	b.Helper()
 	gormOnce.Do(func() {
-		sqlDB, err := sql.Open("sqlite", dsn)
+		sqlDB, err := sql.Open(sqlDriverName(), dsn)
 		if err != nil {
 			b.Fatal(err)
 		}
 		sqlDB.SetMaxOpenConns(1)
 		sqlDB.SetMaxIdleConns(1)
-		db, err := gorm.Open(sqlite.Dialector{Conn: sqlDB}, &gorm.Config{
+		var dialector gorm.Dialector
+		switch benchDriver {
+		case "mysql":
+			dialector = mysql.New(mysql.Config{Conn: sqlDB, SkipInitializeWithVersion: true})
+		case "postgres":
+			dialector = postgres.New(postgres.Config{Conn: sqlDB})
+		default:
+			dialector = sqlite.Dialector{Conn: sqlDB}
+		}
+		db, err := gorm.Open(dialector, &gorm.Config{
 			Logger: logger.Default.LogMode(logger.Silent),
 		})
 		if err != nil {

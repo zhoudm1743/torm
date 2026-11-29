@@ -1,6 +1,9 @@
 // Package benchmark 提供 torm / GORM / xorm / 原生 database/sql 在
-// 同一 schema、同一数据集、同一底层驱动（modernc.org/sqlite）下的
-// 读写延迟与内存分配对比。所有基准共用 testdata/bench.db（不存在则自动构建）。
+// 同一 schema、同一数据集、同一底层驱动下的读写延迟与内存分配对比。
+//
+// 通过 BENCH_DB 选择数据库：sqlite（默认，文件库）/ mysql / postgres。
+// MySQL 与 PostgreSQL 的 DDL 方言在 ensureDataset 中适配，
+// 数据集内容与 SQLite 完全一致（同种子、同生成逻辑）。
 package benchmark
 
 import (
@@ -12,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	_ "github.com/go-sql-driver/mysql"
+	_ "github.com/lib/pq"
 	_ "modernc.org/sqlite"
 )
 
@@ -21,9 +26,52 @@ const (
 	numPosts = 200_000
 )
 
-// DSN 四个连接池（raw/torm/gorm/xorm）共用同一参数，保证 DB 侧成本一致
-const dsn = "file:" + dbPath +
-	"?_journal_mode=WAL&_synchronous=NORMAL&_busy_timeout=5000&cache=shared"
+// benchDriver 目标数据库：sqlite / mysql / postgres
+var benchDriver = getEnv("BENCH_DB", "sqlite")
+
+func getEnv(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+// dsn 各驱动连接串（可用环境变量覆盖）
+var dsn = resolveDSN()
+
+func resolveDSN() string {
+	switch benchDriver {
+	case "mysql":
+		return getEnv("BENCH_MYSQL_DSN",
+			"root:bench_root_2026@tcp(127.0.0.1:3307)/torm_benchmark?parseTime=true")
+	case "postgres":
+		return getEnv("BENCH_PG_DSN",
+			"postgres://postgres:postgres@127.0.0.1:5433/torm_benchmark?sslmode=disable")
+	default:
+		return "file:" + dbPath +
+			"?_journal_mode=WAL&_synchronous=NORMAL&_busy_timeout=5000&cache=shared"
+	}
+}
+
+// sqlDriverName database/sql 驱动注册名
+func sqlDriverName() string {
+	switch benchDriver {
+	case "mysql":
+		return "mysql"
+	case "postgres":
+		return "postgres"
+	default:
+		return "sqlite"
+	}
+}
+
+// placeholder 各驱动的参数占位符
+func placeholder(n int) string {
+	if benchDriver == "postgres" {
+		return fmt.Sprintf("$%d", n)
+	}
+	return "?"
+}
 
 var setupOnce sync.Once
 
@@ -31,23 +79,107 @@ var setupOnce sync.Once
 func ensureDataset(b *testing.B) {
 	b.Helper()
 	setupOnce.Do(func() {
-		if _, err := os.Stat(dbPath); err == nil && os.Getenv("BENCH_REBUILD") == "" {
-			return
+		if benchDriver == "sqlite" {
+			if _, err := os.Stat(dbPath); err == nil && os.Getenv("BENCH_REBUILD") == "" {
+				return
+			}
+			_ = os.MkdirAll("testdata", 0o755)
+			_ = os.Remove(dbPath)
+		} else if os.Getenv("BENCH_REBUILD") == "" {
+			// 网络数据库：若已有数据则跳过重建
+			if datasetExists(b) {
+				return
+			}
 		}
-		b.Log("构建基准数据集（100k users / 200k posts）…")
+
+		b.Logf("构建基准数据集（%s：100k users / 200k posts）…", benchDriver)
 		start := time.Now()
-		if err := os.MkdirAll("testdata", 0o755); err != nil {
-			b.Fatal(err)
-		}
-		_ = os.Remove(dbPath)
-		db, err := sql.Open("sqlite", dsn)
+		db, err := sql.Open(sqlDriverName(), dsn)
 		if err != nil {
 			b.Fatal(err)
 		}
 		defer db.Close()
 		db.SetMaxOpenConns(1)
 
-		ddl := []string{
+		if err := createSchema(db); err != nil {
+			b.Fatal(err)
+		}
+		if err := seedData(db); err != nil {
+			b.Fatal(err)
+		}
+		b.Logf("数据集构建完成，耗时 %s", time.Since(start).Round(time.Second))
+	})
+}
+
+// datasetExists 网络数据库是否已有数据
+func datasetExists(b *testing.B) bool {
+	db, err := sql.Open(sqlDriverName(), dsn)
+	if err != nil {
+		return false
+	}
+	defer db.Close()
+	var n int64
+	if err := db.QueryRow("SELECT COUNT(*) FROM users").Scan(&n); err != nil {
+		return false
+	}
+	return n >= numUsers
+}
+
+func createSchema(db *sql.DB) error {
+	// 幂等：历史中断可能留下空表，先清再建
+	for _, t := range []string{"posts", "users"} {
+		if _, err := db.Exec("DROP TABLE IF EXISTS " + t); err != nil {
+			return fmt.Errorf("清表失败: %w", err)
+		}
+	}
+	var ddl []string
+	switch benchDriver {
+	case "mysql":
+		ddl = []string{
+			`CREATE TABLE users (
+				id BIGINT PRIMARY KEY AUTO_INCREMENT,
+				username VARCHAR(100) NOT NULL UNIQUE,
+				email VARCHAR(100) NOT NULL UNIQUE,
+				age INT NOT NULL DEFAULT 0,
+				status VARCHAR(20) NOT NULL DEFAULT 'active',
+				created_at DATETIME NOT NULL,
+				updated_at DATETIME NOT NULL,
+				INDEX idx_users_status (status)
+			) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+			`CREATE TABLE posts (
+				id BIGINT PRIMARY KEY AUTO_INCREMENT,
+				title VARCHAR(255) NOT NULL,
+				content TEXT NOT NULL,
+				author_id BIGINT NOT NULL,
+				view_count INT NOT NULL DEFAULT 0,
+				created_at DATETIME NOT NULL,
+				INDEX idx_posts_author (author_id)
+			) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+		}
+	case "postgres":
+		ddl = []string{
+			`CREATE TABLE users (
+				id BIGSERIAL PRIMARY KEY,
+				username VARCHAR(100) NOT NULL UNIQUE,
+				email VARCHAR(100) NOT NULL UNIQUE,
+				age INT NOT NULL DEFAULT 0,
+				status VARCHAR(20) NOT NULL DEFAULT 'active',
+				created_at TIMESTAMP NOT NULL,
+				updated_at TIMESTAMP NOT NULL
+			)`,
+			`CREATE INDEX idx_users_status ON users(status)`,
+			`CREATE TABLE posts (
+				id BIGSERIAL PRIMARY KEY,
+				title VARCHAR(255) NOT NULL,
+				content TEXT NOT NULL,
+				author_id BIGINT NOT NULL,
+				view_count INT NOT NULL DEFAULT 0,
+				created_at TIMESTAMP NOT NULL
+			)`,
+			`CREATE INDEX idx_posts_author ON posts(author_id)`,
+		}
+	default:
+		ddl = []string{
 			`CREATE TABLE users (
 				id INTEGER PRIMARY KEY AUTOINCREMENT,
 				username TEXT NOT NULL UNIQUE,
@@ -68,73 +200,75 @@ func ensureDataset(b *testing.B) {
 			)`,
 			`CREATE INDEX idx_posts_author ON posts(author_id)`,
 		}
-		for _, q := range ddl {
-			if _, err := db.Exec(q); err != nil {
-				b.Fatal(err)
-			}
+	}
+	for _, q := range ddl {
+		if _, err := db.Exec(q); err != nil {
+			return fmt.Errorf("DDL 失败: %w\n%s", err, q)
 		}
+	}
+	return nil
+}
 
-		rng := rand.New(rand.NewSource(42))
-		base := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+func seedData(db *sql.DB) error {
+	rng := rand.New(rand.NewSource(42))
+	base := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
 
-		tx, err := db.Begin()
-		if err != nil {
-			b.Fatal(err)
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	stmtU, err := tx.Prepare(fmt.Sprintf(
+		"INSERT INTO users (username, email, age, status, created_at, updated_at) VALUES (%s,%s,%s,%s,%s,%s)",
+		placeholder(1), placeholder(2), placeholder(3), placeholder(4), placeholder(5), placeholder(6)))
+	if err != nil {
+		return err
+	}
+	for i := 1; i <= numUsers; i++ {
+		status := "active"
+		if rng.Intn(10) == 0 {
+			status = "inactive"
 		}
-		stmtU, err := tx.Prepare(
-			"INSERT INTO users (username, email, age, status, created_at, updated_at) VALUES (?,?,?,?,?,?)")
-		if err != nil {
-			b.Fatal(err)
+		ts := base.Add(time.Duration(rng.Intn(63072000)) * time.Second)
+		if _, err := stmtU.Exec(
+			fmt.Sprintf("user%06d", i),
+			fmt.Sprintf("user%06d@example.com", i),
+			18+rng.Intn(43),
+			status,
+			ts.Format("2006-01-02 15:04:05"),
+			ts.Format("2006-01-02 15:04:05"),
+		); err != nil {
+			return err
 		}
-		for i := 1; i <= numUsers; i++ {
-			status := "active"
-			if rng.Intn(10) == 0 {
-				status = "inactive"
-			}
-			ts := base.Add(time.Duration(rng.Intn(63072000)) * time.Second) // 两年内
-			if _, err := stmtU.Exec(
-				fmt.Sprintf("user%06d", i),
-				fmt.Sprintf("user%06d@example.com", i),
-				18+rng.Intn(43),
-				status,
-				ts.Format("2006-01-02 15:04:05"),
-				ts.Format("2006-01-02 15:04:05"),
-			); err != nil {
-				b.Fatal(err)
-			}
-		}
-		stmtU.Close()
+	}
+	stmtU.Close()
 
-		stmtP, err := tx.Prepare(
-			"INSERT INTO posts (title, content, author_id, view_count, created_at) VALUES (?,?,?,?,?)")
-		if err != nil {
-			b.Fatal(err)
+	stmtP, err := tx.Prepare(fmt.Sprintf(
+		"INSERT INTO posts (title, content, author_id, view_count, created_at) VALUES (%s,%s,%s,%s,%s)",
+		placeholder(1), placeholder(2), placeholder(3), placeholder(4), placeholder(5)))
+	if err != nil {
+		return err
+	}
+	for i := 1; i <= numPosts; i++ {
+		ts := base.Add(time.Duration(rng.Intn(63072000)) * time.Second)
+		if _, err := stmtP.Exec(
+			fmt.Sprintf("benchmark post title %06d", i),
+			"benchmark content body, deterministic seed 42.",
+			1+rng.Intn(numUsers),
+			rng.Intn(5000),
+			ts.Format("2006-01-02 15:04:05"),
+		); err != nil {
+			return err
 		}
-		for i := 1; i <= numPosts; i++ {
-			ts := base.Add(time.Duration(rng.Intn(63072000)) * time.Second)
-			if _, err := stmtP.Exec(
-				fmt.Sprintf("benchmark post title %06d", i),
-				"benchmark content body, deterministic seed 42.",
-				1+rng.Intn(numUsers),
-				rng.Intn(5000),
-				ts.Format("2006-01-02 15:04:05"),
-			); err != nil {
-				b.Fatal(err)
-			}
-		}
-		stmtP.Close()
+	}
+	stmtP.Close()
 
-		if err := tx.Commit(); err != nil {
-			b.Fatal(err)
-		}
-		b.Logf("数据集构建完成，耗时 %s", time.Since(start).Round(time.Second))
-	})
+	return tx.Commit()
 }
 
 // openRaw 原生 database/sql 连接池（基线）
 func openRaw(b *testing.B) *sql.DB {
 	b.Helper()
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sql.Open(sqlDriverName(), dsn)
 	if err != nil {
 		b.Fatal(err)
 	}
