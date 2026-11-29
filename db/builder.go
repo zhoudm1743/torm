@@ -1098,10 +1098,18 @@ func (qb *QueryBuilder) FirstRaw() (map[string]interface{}, error) {
 
 // Count 计算记录数量
 func (qb *QueryBuilder) Count() (int64, error) {
-	// 备份原始查询配置
+	// 备份原始查询配置（defer 恢复，覆盖所有提前返回路径；
+	// selectRaws 也必须恢复，否则 Count 后同一 builder 的 SelectRaw 列会永久丢失）
 	originalSelect := qb.selectColumns
+	originalSelectRaws := qb.selectRaws
 	originalLimit := qb.limitCount
 	originalOffset := qb.offsetCount
+	defer func() {
+		qb.selectColumns = originalSelect
+		qb.selectRaws = originalSelectRaws
+		qb.limitCount = originalLimit
+		qb.offsetCount = originalOffset
+	}()
 
 	// 设置COUNT查询
 	qb.selectColumns = []string{"COUNT(*) as count"}
@@ -1133,11 +1141,6 @@ func (qb *QueryBuilder) Count() (int64, error) {
 		}
 		rows, err = conn.QueryContext(qb.ctx, sqlStr, args...)
 	}
-
-	// 恢复原始查询配置
-	qb.selectColumns = originalSelect
-	qb.limitCount = originalLimit
-	qb.offsetCount = originalOffset
 
 	if err != nil {
 		wrappedErr := WrapError(err, ErrCodeQueryFailed, "Count查询执行失败").
