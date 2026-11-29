@@ -358,7 +358,13 @@ func (m *BaseModel) RawQuery() (*db.QueryBuilder, error) {
 	query := db.NewQueryBuilder(m.config.Connection)
 
 	// 绑定模型实例以支持访问器处理
-	query = query.From(m.config.TableName).WithModel(m)
+	// 绑定外层结构体实例（若存在）：访问器方法定义在外层，
+	// 绑定内层 BaseModel 会导致查询结果的访问器处理被静默跳过
+	accessorModel := interface{}(m)
+	if m.outerInstance != nil {
+		accessorModel = m.outerInstance
+	}
+	query = query.From(m.config.TableName).WithModel(accessorModel)
 
 	return query, nil
 }

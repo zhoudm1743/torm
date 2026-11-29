@@ -2876,20 +2876,24 @@ func (qb *QueryBuilder) wrapContextError(err error, sqlStr string, args []interf
 // 执行 SELECT FN(field) as result，返回原始值（无匹配记录时为 nil）
 func (qb *QueryBuilder) aggregateQuery(fn, field string) (interface{}, error) {
 	// 备份原始查询配置
+	// 备份并在 defer 中恢复（含 selectRaws，否则聚合 SQL 会混入 SelectRaw 列导致语法错误）
 	originalSelect := qb.selectColumns
+	originalSelectRaws := qb.selectRaws
 	originalLimit := qb.limitCount
 	originalOffset := qb.offsetCount
+	defer func() {
+		qb.selectColumns = originalSelect
+		qb.selectRaws = originalSelectRaws
+		qb.limitCount = originalLimit
+		qb.offsetCount = originalOffset
+	}()
 
 	qb.selectColumns = []string{fmt.Sprintf("%s(%s) as result", fn, field)}
+	qb.selectRaws = nil
 	qb.limitCount = 0
 	qb.offsetCount = 0
 
 	sqlStr, args := qb.buildSelectSQL()
-
-	// 恢复原始查询配置
-	qb.selectColumns = originalSelect
-	qb.limitCount = originalLimit
-	qb.offsetCount = originalOffset
 
 	var rows *sql.Rows
 	var err error
