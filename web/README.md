@@ -151,7 +151,7 @@ go run -m httptest.NewServer
 - **查询构建器**: 强大的 SQL 查询构建器
 - **模型系统**: Active Record 模式的模型操作
 - **事务处理**: 完整的事务支持
-- **多数据库**: MySQL、PostgreSQL、SQLite、MongoDB 支持
+- **多数据库**: MySQL、PostgreSQL、SQLite、SQL Server 支持
 
 ##  文档系统
 

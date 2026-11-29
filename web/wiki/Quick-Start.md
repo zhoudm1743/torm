@@ -5,7 +5,7 @@
 ##  前置要求
 
 - Go 1.19 或更高版本
-- 支持的数据库 (MySQL, PostgreSQL, SQLite)
+- 支持的数据库 (MySQL, PostgreSQL, SQLite, SQL Server)
 
 ##  安装
 

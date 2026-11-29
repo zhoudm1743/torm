@@ -80,7 +80,7 @@ Closes #123
 
 - Go 1.19+
 - Git
-- 支持的数据库（MySQL、PostgreSQL、SQLite）
+- 支持的数据库（MySQL、PostgreSQL、SQLite、SQL Server）
 
 ### 本地开发
 

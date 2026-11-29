@@ -73,7 +73,8 @@ row, _ := torm.Table("users").Where("id", "=", id).First()
 ###  多数据库支持
 - **MySQL** - 完整支持，生产环境推荐
 - **PostgreSQL** - 完整支持，包括 $N 占位符自动适配
-- **SQLite** - 完整支持，开发测试推荐
+- **SQLite** - 完整支持，开发测试推荐（纯Go驱动）
+- **SQL Server** - 完整支持（go-mssqldb，@pN 占位符）
 
 ###  链式查询构建器
 - 流畅的 API 设计
@@ -372,7 +373,7 @@ CGO_ENABLED=0 go build
 ##  前置要求
 
 - Go 1.19 或更高版本
-- 支持的数据库 (MySQL, PostgreSQL, SQLite)
+- 支持的数据库 (MySQL, PostgreSQL, SQLite, SQL Server)
 
 ##  安装
 
@@ -7425,7 +7426,7 @@ Closes #123
 
 - Go 1.19+
 - Git
-- 支持的数据库（MySQL、PostgreSQL、SQLite）
+- 支持的数据库（MySQL、PostgreSQL、SQLite、SQL Server）
 
 ### 本地开发
 
