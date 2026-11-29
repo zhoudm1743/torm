@@ -155,6 +155,19 @@ func (c *checker) skip(name, reason string) {
 
 func ddlUsers(driver string) string {
 	switch driver {
+	case "sqlite":
+		return `CREATE TABLE IF NOT EXISTS e2e_users (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL,
+			email TEXT,
+			age INTEGER DEFAULT 0,
+			status TEXT DEFAULT 'active',
+			balance DECIMAL(10,2) DEFAULT 0,
+			is_active BOOLEAN DEFAULT 1,
+			metadata TEXT,
+			created_at DATETIME,
+			updated_at DATETIME
+		)`
 	case "postgres":
 		return `CREATE TABLE IF NOT EXISTS e2e_users (
 			id SERIAL PRIMARY KEY,
@@ -200,6 +213,14 @@ func ddlUsers(driver string) string {
 
 func ddlPosts(driver string) string {
 	switch driver {
+	case "sqlite":
+		return `CREATE TABLE IF NOT EXISTS e2e_posts (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			user_id INTEGER NOT NULL,
+			title TEXT NOT NULL,
+			content TEXT,
+			created_at DATETIME
+		)`
 	case "postgres":
 		return `CREATE TABLE IF NOT EXISTS e2e_posts (
 			id SERIAL PRIMARY KEY,
@@ -230,6 +251,12 @@ func ddlPosts(driver string) string {
 
 func ddlProfiles(driver string) string {
 	switch driver {
+	case "sqlite":
+		return `CREATE TABLE IF NOT EXISTS e2e_profiles (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			user_id INTEGER NOT NULL,
+			bio TEXT
+		)`
 	case "postgres":
 		return `CREATE TABLE IF NOT EXISTS e2e_profiles (
 			id SERIAL PRIMARY KEY,
@@ -254,6 +281,17 @@ func ddlProfiles(driver string) string {
 
 func ddlRoles(driver string) []string {
 	switch driver {
+	case "sqlite":
+		return []string{
+			`CREATE TABLE IF NOT EXISTS e2e_roles (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				name TEXT NOT NULL
+			)`,
+			`CREATE TABLE IF NOT EXISTS e2e_role_user (
+				user_id INTEGER NOT NULL,
+				role_id INTEGER NOT NULL
+			)`,
+		}
 	case "postgres":
 		return []string{
 			`CREATE TABLE IF NOT EXISTS e2e_roles (
@@ -294,6 +332,12 @@ func ddlRoles(driver string) []string {
 
 func ddlSoftUsers(driver string) string {
 	switch driver {
+	case "sqlite":
+		return `CREATE TABLE IF NOT EXISTS e2e_soft_users (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL,
+			deleted_at DATETIME
+		)`
 	case "postgres":
 		return `CREATE TABLE IF NOT EXISTS e2e_soft_users (
 			id SERIAL PRIMARY KEY,
@@ -1050,13 +1094,15 @@ func level7BigData(c *checker) error {
 	fmt.Printf("  ✓ 深分页耗时 %v\n", time.Since(start))
 
 	// 主键范围查询（模拟索引扫描）：id 起点受上次运行影响，用实际区间
-	minIdV, _ := torm.Table("e2e_big").Min("id")
-	maxIdV, _ := torm.Table("e2e_big").Max("id")
+	minIdV, minErr := torm.Table("e2e_big").Min("id")
+	_ = minErr
+	maxIdV, maxErr := torm.Table("e2e_big").Max("id")
+	_ = maxErr
 	minId := ageVal(minIdV)
 	start = time.Now()
 	rows, err := torm.Table("e2e_big").WhereBetween("id", []interface{}{minId, minId + 1000}).Get()
 	c.ok("主键范围查询1001条", err)
-	c.assert("返回1001条", len(rows) == 1001, fmt.Sprintf("len=%d min=%d max=%v", len(rows), minId, maxIdV))
+	c.assert("返回1001条", len(rows) == 1001, fmt.Sprintf("len=%d min=%d max=%v minErr=%v maxErr=%v", len(rows), minId, maxIdV, minErr, maxErr))
 	fmt.Printf("  ✓ 范围查询耗时 %v\n", time.Since(start))
 
 	// 大范围删除
@@ -1188,6 +1234,11 @@ func level8Advanced(c *checker) error {
 // createTableIfNotExists 按方言生成 CREATE TABLE IF NOT EXISTS
 func createTableIfNotExists(driver, table, body string) string {
 	switch driver {
+	case "sqlite":
+		// SQLite 必须精确使用 INTEGER PRIMARY KEY AUTOINCREMENT，
+		// 宽松类型名语法会把 INT AUTO_INCREMENT 解析成无自增的普通类型名
+		body = strings.Replace(body, "INT AUTO_INCREMENT PRIMARY KEY", "INTEGER PRIMARY KEY AUTOINCREMENT", 1)
+		return "CREATE TABLE IF NOT EXISTS " + table + " " + body
 	case "postgres":
 		return "CREATE TABLE IF NOT EXISTS " + table + " " + body
 	case "sqlserver":
@@ -1199,6 +1250,10 @@ func createTableIfNotExists(driver, table, body string) string {
 
 func level9MultiConn(c *checker) error {
 	c.section("Level 9: 多连接与连接管理")
+	if c.driver == "sqlite" {
+		c.skip("多连接", "SQLite :memory: 每个连接是独立数据库，跨连接读写无意义")
+		return nil
+	}
 
 	p := presets[c.driver]
 	err := torm.AddConnection("second", &torm.Config{
@@ -1248,6 +1303,12 @@ func level10Errors(c *checker) error {
 
 	errDDL := func() string {
 		switch c.driver {
+		case "sqlite":
+			return `CREATE TABLE IF NOT EXISTS e2e_err (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				name TEXT NOT NULL,
+				email TEXT UNIQUE
+			)`
 		case "postgres":
 			return `CREATE TABLE IF NOT EXISTS e2e_err (
 				id SERIAL PRIMARY KEY,
@@ -1456,6 +1517,8 @@ func level13Scenarios(c *checker) error {
 	// 场景1: 注册流程（唯一约束 + 冲突处理）
 	regDDL := func() string {
 		switch c.driver {
+		case "sqlite":
+			return `CREATE TABLE IF NOT EXISTS e2e_reg (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, email TEXT UNIQUE)`
 		case "postgres":
 			return `CREATE TABLE IF NOT EXISTS e2e_reg (id SERIAL PRIMARY KEY, name VARCHAR(100) NOT NULL, email VARCHAR(200) UNIQUE)`
 		case "sqlserver":
