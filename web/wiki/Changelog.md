@@ -1,5 +1,36 @@
 # 更新日志
 
+## [v1.4.1] - 2026-11-29
+
+### 新增
+- 时间字段支持精度档位：`:milli` / `:nano` / `:unix` / `:unixmilli` / `:unixnano`（GORM 兼容命名）
+- 时间字段支持自定义格式：`:format=Go时间布局`（如 `auto_create_time:format=2006-01-02`）
+- int/int64 时间字段按精度写 Unix 秒/毫秒/纳秒戳；string 字段按精度或自定义布局格式化
+
+### 修复
+- 多时间字段模型最后一列被注入未转换的 time.Time（PostgreSQL 报长度溢出、MySQL 静默截断）
+
+## [v1.4.0] - 2026-11-29
+
+### 新增
+- **SQL Server 完整支持**（go-mssqldb：@pN 占位符、OUTPUT INSERTED.id、OFFSET/FETCH 自动补 ORDER BY）
+- 包级迁移入口 `torm.AutoMigrate(&User{})` / `torm.AutoMigrateOn(conn, ...)`
+- QueryBuilder 补齐：WithConnection、Sum/Avg/Max/Min、Increment/Decrement、WithDeadline/Cancel/GetContext
+- SelectRaw/FieldRaw 绑定参数修复；OrderByRaw/OrderField 表达式直通
+- 端到端测试体系 e2e/（14 级别 × 3 数据库）+ docker/e2e-compose.yml
+
+### 修复（重要）
+- 字符串读取不再自动 Base64 解码（曾随机改写纯字母文本）
+- 模型事件钩子（BeforeSave/AfterCreate 等）此前从不触发，现已生效（经 NewModel 创建）
+- 重复键错误识别修复（MySQL 下 IsDuplicateError 恒 false）
+- BelongsToMany 参数顺序统一为 Laravel 语义
+- 时间戳按模型声明精确注入（无 updated_at 列的模型不再插入失败）
+- AutoMigrate 无参调用不再静默迁移 base_model 表
+
+### 行为变更
+- `user.AutoMigrate()` 无参写法废弃，改用 `torm.AutoMigrate(&User{})`
+- 读写分离 Hosts 列表为裸主机名（端口取 Config.Port）
+
 本文档记录了 TORM 项目的所有重要变更。
 
 ## [v1.2.12] - 2024-12-20

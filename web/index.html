@@ -95,7 +95,7 @@
                     <div class="feature-card">
                         <div class="feature-icon">🌐</div>
                         <h3>跨数据库兼容</h3>
-                        <p>MySQL、PostgreSQL、SQLite无缝切换，一套代码多环境</p>
+                        <p>MySQL、PostgreSQL、SQLite、SQL Server无缝切换，一套代码多环境</p>
                     </div>
                     <div class="feature-card">
                         <div class="feature-icon">🔗</div>
@@ -156,7 +156,7 @@ type User struct {
 func main() {
     // 🚀 三步快速上手 TORM
 
-    // 第1步：配置数据库（支持MySQL、PostgreSQL、SQLite）
+    // 第1步：配置数据库（支持MySQL、PostgreSQL、SQLite、SQL Server）
     torm.AddConnection("default", &torm.Config{
         Driver:   "mysql",
         Host:     "localhost",
@@ -167,8 +167,7 @@ func main() {
     })
 
     // 第2步：自动创建表结构
-    user := &User{}
-    user.AutoMigrate()
+    torm.AutoMigrate(&User{})
     
     // 第3步：开始使用 - 创建、查询、更新、删除
     // 创建用户
@@ -237,8 +236,7 @@ type Product struct {
 // 一行代码创建复杂表结构
 func main() {
     // 自动创建表、索引、外键、约束
-    product := &Product{}
-    product.AutoMigrate()
+    torm.AutoMigrate(&Product{})
     
     // 生成的MySQL DDL示例：
     // CREATE TABLE products (
@@ -268,8 +266,7 @@ type User struct {
 }
 
 func firstDeploy() {
-    user := &User{}
-    user.AutoMigrate()
+    torm.AutoMigrate(&User{})
     // SQL: CREATE TABLE users (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50))
 }
 
@@ -283,8 +280,7 @@ type User struct {
 }
 
 func secondDeploy() {
-    user := &User{}
-    user.AutoMigrate()
+    torm.AutoMigrate(&User{})
     // 智能检测差异，只执行必要的变更：
     // SQL: ALTER TABLE users ADD COLUMN email VARCHAR(100) UNIQUE
     // SQL: ALTER TABLE users ADD COLUMN age INT DEFAULT 0
@@ -300,28 +296,18 @@ type User struct {
 }
 
 func thirdDeploy() {
-    user := &User{}
-    user.AutoMigrate()
+    torm.AutoMigrate(&User{})
     // 智能检测字段变更：
     // SQL: ALTER TABLE users MODIFY COLUMN name VARCHAR(100)
 }
 
 // 跨数据库自动适配
 func crossDatabase() {
-    // 同一模型定义，自动适配不同数据库
-    user := &User{}
-    
-    // MySQL环境
-    user.SetConnection("mysql")
-    user.AutoMigrate() // 生成MySQL优化的DDL
-    
-    // PostgreSQL环境  
-    user.SetConnection("postgres")
-    user.AutoMigrate() // 生成PostgreSQL优化的DDL
-    
-    // SQLite环境
-    user.SetConnection("sqlite")  
-    user.AutoMigrate() // 生成SQLite兼容的DDL
+    // 同一模型定义，自动适配不同数据库（MySQL/PostgreSQL/SQLite/SQL Server）
+    torm.AutoMigrateOn("mysql", &User{})     // 生成MySQL优化的DDL
+    torm.AutoMigrateOn("postgres", &User{})  // 生成PostgreSQL优化的DDL
+    torm.AutoMigrateOn("sqlite", &User{})    // 生成SQLite兼容的DDL
+    // SQL Server 暂不支持 AutoMigrate，请使用手写DDL建表
 }</code></pre>
                     </div>
                     <div class="tab-content" id="transaction">

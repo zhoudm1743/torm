@@ -17,7 +17,7 @@ TORM 的安装非常简单，只需几个命令即可完成。
 go get github.com/zhoudm1743/torm
 
 # 安装指定版本
-go get github.com/zhoudm1743/torm@v1.2.12
+go get github.com/zhoudm1743/torm@v1.4.1
 ```
 
 ### 使用 go mod
@@ -25,7 +25,7 @@ go get github.com/zhoudm1743/torm@v1.2.12
 在 `go.mod` 文件中添加：
 
 ```go
-require github.com/zhoudm1743/torm v1.2.12
+require github.com/zhoudm1743/torm v1.4.1
 ```
 
 然后运行：
@@ -74,7 +74,7 @@ func main() {
 
 ```bash
 go run main.go
-# 输出: TORM v1.2.12 安装成功！
+# 输出: TORM v1.4.1 安装成功！
 ```
 
 ## 🐳 Docker 环境

@@ -20,7 +20,7 @@ go get github.com/zhoudm1743/torm
 # 安装数据库驱动（根据需要选择）
 go get github.com/go-sql-driver/mysql      # MySQL
 go get github.com/lib/pq                   # PostgreSQL
-go get github.com/mattn/go-sqlite3         # SQLite
+go get modernc.org/sqlite                    # SQLite（纯Go，无需CGO）
 ```
 
 ## 🔧 配置数据库连接

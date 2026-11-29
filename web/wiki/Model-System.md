@@ -820,3 +820,23 @@ err := db.Transaction(func(tx db.TransactionInterface) error {
 - [查询构建器](Query-Builder) - 高级查询
 - [事务处理](Transactions) - 事务管理
 - [自动迁移](Migrations) - 数据库迁移
+
+## ⏱️ 时间字段精度与自定义格式 (v1.4.1+)
+
+`auto_create_time` / `auto_update_time` 支持精度后缀与自定义格式（GORM 兼容命名）：
+
+```go
+type Order struct {
+    model.BaseModel
+    ID          int64  `torm:"primary_key,auto_increment"`
+    CreatedAt   time.Time `torm:"auto_create_time"`                          // datetime
+    CreatedMs   int64     `torm:"auto_create_time:milli,type:bigint"`       // Unix 毫秒戳
+    CreatedNs   int64     `torm:"auto_create_time:unixnano,type:bigint"`    // Unix 纳秒戳
+    OrderDay    string    `torm:"auto_create_time:format=2006-01-02,type:varchar,size:10"`
+    UpdatedMs   string    `torm:"auto_update_time:milli"`                    // "2006-01-02 15:04:05.000"
+}
+```
+
+- 精度后缀：`:milli` / `:nano` / `:unix` / `:unixmilli` / `:unixnano`
+- 自定义格式：`:format=布局`，布局中不能含逗号
+- 注意：多时间字段时请为每个字段显式指定 `column:`，避免依赖列名推断

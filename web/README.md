@@ -69,12 +69,9 @@ type User struct {
 支持自动迁移功能，根据模型结构体自动创建数据库表：
 
 ```go
-func NewUser() *User {
-    user := &User{}
-    user.BaseModel = *model.NewBaseModelWithAutoDetect(user)
-    user.SetTable("users")
-    user.AutoMigrate() // 自动创建表结构
-    return user
+func init() {
+    // 自动创建表结构（推荐包级入口）
+    torm.AutoMigrate(&User{})
 }
 ```
 

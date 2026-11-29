@@ -8,7 +8,8 @@ TORM 支持多种主流数据库，提供统一的 API 接口，让你可以轻�
 |--------|------|----------|------|
 | MySQL | mysql | 5.7+ | ✅ 完整支持 |
 | PostgreSQL | postgres | 10+ | ✅ 完整支持 |
-| SQLite | sqlite | 3.25+ | ✅ 完整支持 |
+| SQLite | sqlite | 3.25+ | ✅ 完整支持（纯Go驱动 modernc.org/sqlite） |
+| SQL Server | sqlserver | 2019+ | ✅ 完整支持（go-mssqldb） |
 
 ## 🐬 MySQL
 

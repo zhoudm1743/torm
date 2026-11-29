@@ -118,7 +118,7 @@ import "github.com/zhoudm1743/torm/logger"
 
 // 创建控制台日志记录器
 appLogger := logger.NewLogger(logger.INFO)
-appLogger.Info("应用启动", "version", "1.2.12")
+appLogger.Info("应用启动", "version", "1.4.1")
 appLogger.Debug("调试信息", "module", "user")
 appLogger.Warn("警告信息", "message", "连接池即将满载")
 appLogger.Error("错误信息", "error", err.Error())
@@ -128,7 +128,7 @@ fileLogger, err := logger.NewFileLogger(logger.DEBUG, "app.log")
 if err != nil {
     log.Fatal("文件日志创建失败:", err)
 }
-fileLogger.Info("应用启动", "version", "1.2.12")
+fileLogger.Info("应用启动", "version", "1.4.1")
 ```
 
 ## 💡 最佳实践

@@ -683,3 +683,17 @@ if dept == nil {
 - [查询构建器](Query-Builder) - 高级查询
 - [事务处理](Transactions) - 关联操作的事务支持
 - [缓存系统](Caching) - 关联数据缓存
+
+## ⚠️ BelongsToMany 参数顺序 (v1.4.0+)
+
+`BelongsToMany` 的 pivot 参数遵循 Laravel 惯例：**父模型在中间表的外键列在前，关联模型的列在后**：
+
+```go
+func (u *User) Roles() *model.BelongsToMany {
+    return u.BelongsToMany(&Role{}, "role_user", "user_id", "role_id")
+    //                                                    ^^^^^^^^^^^ 当前模型(User)在中间表的列
+    //                                                                ^^^^^^^^^^^ 关联模型(Role)的列
+}
+```
+
+`Attach` 写入 `user_id=当前用户ID, role_id=传入ID`。v1.4.0 之前实现与此相反，升级后请检查已有调用。
