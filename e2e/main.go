@@ -924,10 +924,11 @@ func level6Advanced(c *checker) error {
 	if c.ok("RawQuery", err) && result != nil {
 		rows := result.Rows()
 		if rows != nil {
-			defer rows.Close()
+			_ = rows // 立即关闭见下
 			cntOK := rows.Next()
 			var cnt int
 			scanErr := rows.Scan(&cnt)
+			rows.Close() // 立即释放连接（SQLite单连接池下 defer 会卡死后续查询）
 			c.assert("RawQuery 计数>=1", cntOK && scanErr == nil && cnt >= 1, fmt.Sprintf("cnt=%d err=%v", cnt, scanErr))
 		} else {
 			c.assert("RawQuery rows 可用", false, "rows is nil")
@@ -1394,6 +1395,10 @@ func autoIncDDL(driver string) string {
 
 func level12ReadWriteSplit(c *checker) error {
 	c.section("Level 12: 读写分离")
+	if c.driver == "sqlite" {
+		c.skip("读写分离", "SQLite 无主从/读写分离概念")
+		return nil
+	}
 
 	p := presets[c.driver]
 	err := torm.AddConnection("split", &torm.Config{
@@ -1708,6 +1713,7 @@ var presets = map[string]dbConfig{
 	"mysql":     {"mysql", "127.0.0.1", 3306, "gofast", "gofast123", "gofast_test"},
 	"postgres":  {"postgres", "127.0.0.1", 5432, "gofast", "gofast123", "gofast_test"},
 	"sqlserver": {"sqlserver", "127.0.0.1", 1433, "sa", "YourStrong!Passw0rd", "torm_e2e"},
+	"sqlite":    {"sqlite", "", 0, "", "", ":memory:"},
 }
 
 func runOne(driver string) int {
@@ -1718,7 +1724,11 @@ func runOne(driver string) int {
 	}
 
 	fmt.Printf("\n╔══════════════════════════════════════════╗\n")
-	fmt.Printf("  驱动: %s  (%s@%s:%d/%s)\n", driver, preset.username, preset.host, preset.port, preset.database)
+	if preset.driver == "sqlite" {
+		fmt.Printf("  驱动: %s  (%s)\n", driver, preset.database)
+	} else {
+		fmt.Printf("  驱动: %s  (%s@%s:%d/%s)\n", driver, preset.username, preset.host, preset.port, preset.database)
+	}
 	fmt.Printf("╚══════════════════════════════════════════╝\n")
 
 	torm.SetLogger(torm.NewSilentLogger())
