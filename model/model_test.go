@@ -1224,3 +1224,25 @@ func TestGetModelMetaTableName(t *testing.T) {
 		t.Errorf("推断表名: expected 'plain_inferred_model', got '%s'", got)
 	}
 }
+
+// gormOnlyModel 只定义 TableName()（GORM 风格），验证 NewModel/关系路径的判空回落
+type gormOnlyModel struct {
+	BaseModel
+	ID int `json:"id" torm:"primary_key,auto_increment"`
+}
+
+func (m *gormOnlyModel) TableName() string { return "gorm_only_models" }
+
+// TestTableNameResolutionFallback 回归：内嵌 BaseModel 提升的空方法不能短路自定义表名
+func TestTableNameResolutionFallback(t *testing.T) {
+	// NewModel 路径（parseModelFromStruct）：TableName() 应被采纳
+	m := NewModel(&gormOnlyModel{})
+	if got := m.GetTableName(); got != "gorm_only_models" {
+		t.Errorf("NewModel TableName 回落: expected 'gorm_only_models', got '%s'", got)
+	}
+
+	// 关系构造路径（getTableNameFromModel）
+	if got := getTableNameFromModel(&gormOnlyModel{}); got != "gorm_only_models" {
+		t.Errorf("getTableNameFromModel 回落: expected 'gorm_only_models', got '%s'", got)
+	}
+}

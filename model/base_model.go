@@ -149,10 +149,18 @@ func NewModel(args ...interface{}) *BaseModel {
 func parseModelFromStruct(structInstance interface{}) ModelConfig {
 	config := DefaultModelConfig()
 
-	// 尝试从实例获取表名
+	// 尝试从实例获取表名：GetTableName -> TableName -> 类型推断逐级判空回落。
+	// 注意内嵌 BaseModel 会提升空实现，必须判空，否则自定义方法会被短路。
 	if modeler, ok := structInstance.(interface{ GetTableName() string }); ok {
 		if tableName := modeler.GetTableName(); tableName != "" {
 			config.TableName = tableName
+		}
+	}
+	if config.TableName == "" {
+		if tabler, ok := structInstance.(Tabler); ok {
+			if tableName := tabler.TableName(); tableName != "" {
+				config.TableName = tableName
+			}
 		}
 	}
 
@@ -181,10 +189,18 @@ func parseModelFromStructWithConfig(structInstance interface{}, userConfig Model
 	// 应用用户配置作为基础
 	config = userConfig
 
-	// 尝试从实例获取表名（优先级高于用户配置）
+	// 尝试从实例获取表名（优先级高于用户配置）：GetTableName -> TableName 判空回落，
+	// 内嵌 BaseModel 提升的空实现返回空串，不能短路自定义方法
 	if modeler, ok := structInstance.(interface{ GetTableName() string }); ok {
 		if tableName := modeler.GetTableName(); tableName != "" {
 			config.TableName = tableName
+		}
+	}
+	if config.TableName == "" {
+		if tabler, ok := structInstance.(Tabler); ok {
+			if tableName := tabler.TableName(); tableName != "" {
+				config.TableName = tableName
+			}
 		}
 	}
 
@@ -1868,9 +1884,17 @@ func getReflectType(modelType interface{}) reflect.Type {
 
 // getTableNameFromModel 从模型实例获取表名
 func getTableNameFromModel(modelType interface{}) string {
-	// 如果是模型实例，直接获取表名
+	// 如果是模型实例，直接获取表名：GetTableName -> TableName 判空回落
+	// （内嵌 BaseModel 提升的空实现返回空串，不能短路自定义方法）
 	if modeler, ok := modelType.(interface{ GetTableName() string }); ok {
-		return modeler.GetTableName()
+		if tableName := modeler.GetTableName(); tableName != "" {
+			return tableName
+		}
+	}
+	if tabler, ok := modelType.(Tabler); ok {
+		if tableName := tabler.TableName(); tableName != "" {
+			return tableName
+		}
 	}
 
 	// 如果是类型，回退到类型名推断
