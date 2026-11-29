@@ -1,0 +1,59 @@
+# TORM
+
+> TORM 是一个高性能 Go ORM 框架，对 database/sql 深度封装。支持 MySQL、PostgreSQL、SQLite、SQL Server，提供链式查询构建器、模型系统（时间戳/软删除/事件钩子/访问器）、关联关系（HasOne/HasMany/BelongsTo/BelongsToMany）、事务（含保存点）、查询缓存、数据库迁移、读写分离与连接池管理。
+
+## 安装
+
+```bash
+go get github.com/zhoudm1743/torm
+# 按数据库选择驱动：
+go get github.com/go-sql-driver/mysql    # MySQL
+go get github.com/lib/pq                 # PostgreSQL
+go get modernc.org/sqlite                # SQLite（纯Go，无需CGO）
+go get github.com/denisenkom/go-mssqldb  # SQL Server
+```
+
+## 快速开始
+
+```go
+torm.AddConnection("default", &torm.Config{
+    Driver: "mysql", Host: "localhost", Port: 3306,
+    Database: "myapp", Username: "root", Password: "secret",
+})
+torm.AutoMigrate(&User{})   // 自动建表；SQL Server 需手写DDL
+
+id, _ := torm.Table("users").Insert(map[string]interface{}{"name": "zhangsan", "age": 30})
+row, _ := torm.Table("users").Where("id", "=", id).First()
+```
+
+## 文档导航
+
+- [快速开始](wiki/Quick-Start.md)：5 分钟上手、模型定义、基础 CRUD
+- [安装](wiki/Installation.md)：驱动选择、配置项说明
+- [配置](wiki/Configuration.md)：连接配置、连接池、多连接
+- [查询构建器](wiki/Query-Builder.md)：Where 全家族、Join、聚合、分页、批量操作
+- [模型系统](wiki/Model-System.md)：BaseModel、时间字段（含毫秒/纳秒/自定义格式）、软删除、事件钩子、访问器
+- [关联关系](wiki/Relationships.md)：四种关联、预加载、Attach/Detach/Sync；BelongsToMany 参数顺序（Laravel 语义）
+- [事务](wiki/Transactions.md)：Transaction、保存点嵌套事务（SQL Server 不支持 SAVEPOINT）
+- [数据库迁移](wiki/Migrations.md)：AutoMigrate（torm.AutoMigrate(&User{})）、版本化迁移
+- [缓存](wiki/Caching.md)：查询缓存、缓存标签、淘汰策略
+- [API 参考](wiki/API-Reference.md)：全量方法签名
+- [数据库支持](wiki/Database-Support.md)：方言差异、已知限制
+- [示例](wiki/Examples.md)：完整业务场景代码
+- [最佳实践](wiki/Best-Practices.md)
+- [故障排查](wiki/Troubleshooting.md)
+- [更新日志](wiki/Changelog.md)：v1.4.1 最新
+- [参与贡献](wiki/Contributing.md)
+
+## 关键行为（v1.4.0 变更，升级注意）
+
+- 迁移入口：使用 `torm.AutoMigrate(&User{})`；`user.AutoMigrate()` 无参写法已废弃
+- 字符串读取不再自动 Base64 解码
+- BelongsToMany pivot 参数：父模型列在前（`"user_id", "role_id"`）
+- 模型事件钩子需经 `model.NewModel(&User{})` 创建才触发
+- 时间字段精度：`auto_create_time:milli` / `:nano` / `:unixmilli` / `format=2006-01-02`
+
+## 可选
+
+- [完整文档（单文件，适合一次性摄入）](llms-full.txt)
+- [GitHub 仓库](https://github.com/zhoudm1743/torm)：源码、e2e 测试（14 级别 × 4 数据库）、docker/e2e-compose.yml

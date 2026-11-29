@@ -2,7 +2,7 @@
 
 TORM 提供了两种数据库迁移方式：AutoMigrate 自动迁移和传统迁移系统。AutoMigrate 基于 TORM 标签实现零配置的表结构管理，传统迁移则提供更精细的版本控制。
 
-## 📋 目录
+## 目录
 
 - [快速开始](#快速开始)
 - [AutoMigrate 自动迁移](#automigrate-自动迁移)
@@ -11,7 +11,7 @@ TORM 提供了两种数据库迁移方式：AutoMigrate 自动迁移和传统迁
 - [跨数据库支持](#跨数据库支持)
 - [最佳实践](#最佳实践)
 
-## 🚀 快速开始
+## 快速开始
 
 ### AutoMigrate 快速上手
 
@@ -45,17 +45,17 @@ func main() {
         Username: "root",
         Password: "password",
     })
-    
+
     // 自动创建表结构
     user := model.NewModel(&User{})
     user.SetConnection("default")
     user.AutoMigrate(&User{})
-    
+
     // 完成！表已创建
 }
 ```
 
-## 🔄 AutoMigrate 自动迁移
+## AutoMigrate 自动迁移
 
 ### 基础用法
 
@@ -109,22 +109,22 @@ type User struct {
 
 ### 支持的变更操作
 
-- ✅ 添加新字段
-- ✅ 修改字段类型
-- ✅ 修改字段长度
-- ✅ 修改数值精度
-- ✅ 添加索引
-- ✅ 添加唯一约束
-- ✅ 添加外键
-- ✅ 修改默认值
+-  添加新字段
+-  修改字段类型
+-  修改字段长度
+-  修改数值精度
+-  添加索引
+-  添加唯一约束
+-  添加外键
+-  修改默认值
 
 ### 安全保护
 
-- 🛡️ 不会删除现有字段
-- 🛡️ 不会删除现有数据
-- 🛡️ 变更失败时保持原始结构
+-  不会删除现有字段
+-  不会删除现有数据
+-  变更失败时保持原始结构
 
-## 🏷️ TORM 标签系统
+## TORM 标签系统
 
 ### 标签语法
 
@@ -141,7 +141,7 @@ type Example struct {
 type Model struct {
     // 自增主键
     ID int `torm:"primary_key,auto_increment"`
-    
+
     // 字符串主键
     UUID string `torm:"primary_key,type:varchar,size:36"`
 }
@@ -152,31 +152,31 @@ type Model struct {
 ```go
 type TypeExamples struct {
     model.BaseModel
-    
+
     // 字符串类型
     Name    string `torm:"type:varchar,size:100"`  // VARCHAR(100)
     Code    string `torm:"type:char,size:10"`      // CHAR(10)
     Bio     string `torm:"type:text"`              // TEXT
     Content string `torm:"type:longtext"`          // LONGTEXT
-    
+
     // 数值类型
     Age      int     `torm:"type:int"`             // INT
     BigNum   int64   `torm:"type:bigint"`          // BIGINT
     SmallNum int16   `torm:"type:smallint"`        // SMALLINT
     TinyNum  int8    `torm:"type:tinyint"`         // TINYINT
-    
+
     // 精度控制
     Price float64 `torm:"type:decimal,precision:10,scale:2"` // DECIMAL(10,2)
     Rate  float64 `torm:"type:decimal,precision:5,scale:4"`  // DECIMAL(5,4)
-    
+
     // 布尔类型
     IsActive bool `torm:"type:boolean"`            // BOOLEAN
-    
+
     // 日期时间
     BirthDate time.Time `torm:"type:date"`         // DATE
     LoginTime time.Time `torm:"type:datetime"`     // DATETIME
     EventTime time.Time `torm:"type:timestamp"`    // TIMESTAMP
-    
+
     // 二进制和JSON
     Avatar   []byte                 `torm:"type:blob"` // BLOB
     Settings map[string]interface{} `torm:"type:json"` // JSON
@@ -188,22 +188,22 @@ type TypeExamples struct {
 ```go
 type ConstraintExamples struct {
     model.BaseModel
-    
+
     // 唯一约束
     Email    string `torm:"type:varchar,size:100,unique"`
-    
+
     // 非空约束
     Name     string `torm:"type:varchar,size:100,not_null"`
-    
+
     // 允许空值
     Phone    string `torm:"type:varchar,size:20,nullable"`
-    
+
     // 默认值
     Status   string  `torm:"type:varchar,size:20,default:active"`
     Age      int     `torm:"type:int,default:0"`
     Balance  float64 `torm:"type:decimal,precision:10,scale:2,default:0.00"`
     IsActive bool    `torm:"type:boolean,default:1"`
-    
+
     // 无符号数值
     Count    int     `torm:"type:int,unsigned"`
 }
@@ -214,19 +214,19 @@ type ConstraintExamples struct {
 ```go
 type IndexExamples struct {
     model.BaseModel
-    
+
     // 普通索引
     Category string `torm:"type:varchar,size:50,index"`
-    
+
     // 自定义索引名
     SearchKey string `torm:"type:varchar,size:100,index:search_idx"`
-    
+
     // 唯一索引
     Email string `torm:"type:varchar,size:100,unique"`
-    
+
     // 全文索引
     Title string `torm:"type:varchar,size:200,fulltext"`
-    
+
     // 空间索引
     Location string `torm:"type:varchar,size:100,spatial"`
 }
@@ -239,10 +239,10 @@ type Post struct {
     model.BaseModel
     ID     int `torm:"primary_key,auto_increment"`
     Title  string `torm:"type:varchar,size:200"`
-    
+
     // 外键定义
     UserID int `torm:"type:int,references:users.id,on_delete:cascade,on_update:cascade"`
-    
+
     // 可选外键（允许NULL）
     CategoryID int `torm:"type:int,references:categories.id,on_delete:set_null"`
 }
@@ -257,10 +257,10 @@ type Post struct {
 ```go
 type TimestampExamples struct {
     model.BaseModel
-    
+
     // 自动创建时间（INSERT时自动设置）
     CreatedAt time.Time `torm:"auto_create_time"`
-    
+
     // 自动更新时间（INSERT和UPDATE时自动设置）
     UpdatedAt time.Time `torm:"auto_update_time"`
 }
@@ -271,7 +271,7 @@ type TimestampExamples struct {
 ```go
 type CommentExamples struct {
     model.BaseModel
-    
+
     ID       int    `torm:"primary_key,auto_increment,comment:主键ID"`
     Username string `torm:"type:varchar,size:50,unique,comment:用户名"`
     Email    string `torm:"type:varchar,size:100,comment:邮箱地址"`
@@ -280,30 +280,9 @@ type CommentExamples struct {
 
 ### 完整标签参考
 
-| 分类 | 标签 | 语法 | 说明 |
-|------|------|------|------|
-| 主键 | `primary_key` | `torm:"primary_key"` | 设置为主键 |
-| 自增 | `auto_increment` | `torm:"auto_increment"` | 自动递增 |
-| 类型 | `type` | `torm:"type:varchar"` | 数据库类型 |
-| 长度 | `size` | `torm:"size:100"` | 字段长度 |
-| 精度 | `precision` | `torm:"precision:10"` | 数值精度 |
-| 小数 | `scale` | `torm:"scale:2"` | 小数位数 |
-| 唯一 | `unique` | `torm:"unique"` | 唯一约束 |
-| 非空 | `not_null` | `torm:"not_null"` | 非空约束 |
-| 可空 | `nullable` | `torm:"nullable"` | 允许空值 |
-| 默认 | `default` | `torm:"default:0"` | 默认值 |
-| 索引 | `index` | `torm:"index"` | 普通索引 |
-| 全文 | `fulltext` | `torm:"fulltext"` | 全文索引 |
-| 空间 | `spatial` | `torm:"spatial"` | 空间索引 |
-| 外键 | `references` | `torm:"references:users.id"` | 外键引用 |
-| 删除 | `on_delete` | `torm:"on_delete:cascade"` | 删除行为 |
-| 更新 | `on_update` | `torm:"on_update:cascade"` | 更新行为 |
-| 创建时间 | `auto_create_time` | `torm:"auto_create_time"` | 自动创建时间 |
-| 更新时间 | `auto_update_time` | `torm:"auto_update_time"` | 自动更新时间 |
-| 注释 | `comment` | `torm:"comment:描述"` | 字段注释 |
-| 无符号 | `unsigned` | `torm:"unsigned"` | 无符号数值 |
+| 分类 | 标签 | 语法 | 说明 |  |------|------|------|------|  | 主键 | `primary_key` | `torm:"primary_key"` | 设置为主键 |  | 自增 | `auto_increment` | `torm:"auto_increment"` | 自动递增 |  | 类型 | `type` | `torm:"type:varchar"` | 数据库类型 |  | 长度 | `size` | `torm:"size:100"` | 字段长度 |  | 精度 | `precision` | `torm:"precision:10"` | 数值精度 |  | 小数 | `scale` | `torm:"scale:2"` | 小数位数 |  | 唯一 | `unique` | `torm:"unique"` | 唯一约束 |  | 非空 | `not_null` | `torm:"not_null"` | 非空约束 |  | 可空 | `nullable` | `torm:"nullable"` | 允许空值 |  | 默认 | `default` | `torm:"default:0"` | 默认值 |  | 索引 | `index` | `torm:"index"` | 普通索引 |  | 全文 | `fulltext` | `torm:"fulltext"` | 全文索引 |  | 空间 | `spatial` | `torm:"spatial"` | 空间索引 |  | 外键 | `references` | `torm:"references:users.id"` | 外键引用 |  | 删除 | `on_delete` | `torm:"on_delete:cascade"` | 删除行为 |  | 更新 | `on_update` | `torm:"on_update:cascade"` | 更新行为 |  | 创建时间 | `auto_create_time` | `torm:"auto_create_time"` | 自动创建时间 |  | 更新时间 | `auto_update_time` | `torm:"auto_update_time"` | 自动更新时间 |  | 注释 | `comment` | `torm:"comment:描述"` | 字段注释 |  | 无符号 | `unsigned` | `torm:"unsigned"` | 无符号数值 |
 
-## 📜 传统迁移系统
+## 传统迁移系统
 
 传统迁移系统提供版本控制和回滚能力。
 
@@ -405,7 +384,7 @@ if err != nil {
 
 for _, s := range status {
     if s.Applied {
-        fmt.Printf("✅ %s - %s (批次 %d)\n", s.Version, s.Description, s.Batch)
+        fmt.Printf(" %s - %s (批次 %d)\n", s.Version, s.Description, s.Batch)
     } else {
         fmt.Printf("⏳ %s - %s\n", s.Version, s.Description)
     }
@@ -438,12 +417,12 @@ func setupMigrations(migrator *migration.Migrator) {
             return err
         },
     )
-    
+
     // 添加用户状态字段
     migrator.RegisterFunc("20240101_002", "添加用户状态字段",
         func(conn db.Connection) error {
             _, err := conn.Exec(`
-                ALTER TABLE users 
+                ALTER TABLE users
                 ADD COLUMN status VARCHAR(20) DEFAULT 'active',
                 ADD INDEX idx_status (status)
             `)
@@ -451,14 +430,14 @@ func setupMigrations(migrator *migration.Migrator) {
         },
         func(conn db.Connection) error {
             _, err := conn.Exec(`
-                ALTER TABLE users 
+                ALTER TABLE users
                 DROP INDEX idx_status,
                 DROP COLUMN status
             `)
             return err
         },
     )
-    
+
     // 创建部门表
     migrator.RegisterFunc("20240101_003", "创建部门表",
         func(conn db.Connection) error {
@@ -476,22 +455,22 @@ func setupMigrations(migrator *migration.Migrator) {
             return err
         },
     )
-    
+
     // 添加用户部门关联
     migrator.RegisterFunc("20240101_004", "添加用户部门关联",
         func(conn db.Connection) error {
             _, err := conn.Exec(`
-                ALTER TABLE users 
+                ALTER TABLE users
                 ADD COLUMN dept_id BIGINT,
-                ADD CONSTRAINT fk_user_dept 
-                    FOREIGN KEY (dept_id) REFERENCES departments(id) 
+                ADD CONSTRAINT fk_user_dept
+                    FOREIGN KEY (dept_id) REFERENCES departments(id)
                     ON DELETE SET NULL
             `)
             return err
         },
         func(conn db.Connection) error {
             _, err := conn.Exec(`
-                ALTER TABLE users 
+                ALTER TABLE users
                 DROP FOREIGN KEY fk_user_dept,
                 DROP COLUMN dept_id
             `)
@@ -501,22 +480,13 @@ func setupMigrations(migrator *migration.Migrator) {
 }
 ```
 
-## 🌐 跨数据库支持
+## 跨数据库支持
 
 ### 类型映射
 
 TORM 自动处理不同数据库的类型差异：
 
-| Go类型 | TORM标签 | MySQL | PostgreSQL | SQLite |
-|--------|----------|-------|------------|--------|
-| `string` | `type:varchar,size:100` | `VARCHAR(100)` | `VARCHAR(100)` | `TEXT` |
-| `int` | `type:int` | `INT` | `INTEGER` | `INTEGER` |
-| `int64` | `auto_increment` | `AUTO_INCREMENT` | `SERIAL` | `AUTOINCREMENT` |
-| `float64` | `type:decimal,precision:10,scale:2` | `DECIMAL(10,2)` | `DECIMAL(10,2)` | `REAL` |
-| `bool` | `type:boolean` | `BOOLEAN` | `BOOLEAN` | `INTEGER` |
-| `[]byte` | `type:blob` | `BLOB` | `BYTEA` | `BLOB` |
-| `map[string]interface{}` | `type:json` | `JSON` | `JSONB` | `TEXT` |
-| `time.Time` | `type:datetime` | `DATETIME` | `TIMESTAMP` | `DATETIME` |
+| Go类型 | TORM标签 | MySQL | PostgreSQL | SQLite |  |--------|----------|-------|------------|--------|  | `string` | `type:varchar,size:100` | `VARCHAR(100)` | `VARCHAR(100)` | `TEXT` |  | `int` | `type:int` | `INT` | `INTEGER` | `INTEGER` |  | `int64` | `auto_increment` | `AUTO_INCREMENT` | `SERIAL` | `AUTOINCREMENT` |  | `float64` | `type:decimal,precision:10,scale:2` | `DECIMAL(10,2)` | `DECIMAL(10,2)` | `REAL` |  | `bool` | `type:boolean` | `BOOLEAN` | `BOOLEAN` | `INTEGER` |  | `[]byte` | `type:blob` | `BLOB` | `BYTEA` | `BLOB` |  | `map[string]interface{}` | `type:json` | `JSON` | `JSONB` | `TEXT` |  | `time.Time` | `type:datetime` | `DATETIME` | `TIMESTAMP` | `DATETIME` |
 
 ### 多环境部署
 
@@ -534,25 +504,25 @@ func deployToEnvironments() {
         "testing":     {Driver: "mysql", Host: "test.db.com", Database: "test"},
         "production":  {Driver: "postgres", Host: "prod.db.com", Database: "prod"},
     }
-    
+
     for env, config := range environments {
         db.AddConnection(env, config)
-        
+
         user := model.NewModel(&User{})
         user.SetConnection(env)
         user.AutoMigrate(&User{}) // 同一模型，适配不同数据库
-        
-        fmt.Printf("✅ %s 环境迁移完成\n", env)
+
+        fmt.Printf(" %s 环境迁移完成\n", env)
     }
 }
 ```
 
-## 💡 最佳实践
+## 最佳实践
 
 ### 1. 迁移顺序
 
 ```go
-// ✅ 正确：先创建被引用的表
+//  正确：先创建被引用的表
 func migrate() {
     models := []interface{}{
         &Department{},  // 先创建（被 User 引用）
@@ -560,7 +530,7 @@ func migrate() {
         &Role{},
         &UserRole{},    // 最后创建（引用 User 和 Role）
     }
-    
+
     for _, m := range models {
         model.NewModel(m).SetConnection("default").AutoMigrate(m)
     }
@@ -570,7 +540,7 @@ func migrate() {
 ### 2. 版本号规范
 
 ```go
-// ✅ 推荐：日期 + 序号
+//  推荐：日期 + 序号
 migrator.RegisterFunc("20240101_001", "创建用户表", ...)
 migrator.RegisterFunc("20240101_002", "添加索引", ...)
 migrator.RegisterFunc("20240102_001", "创建订单表", ...)
@@ -579,20 +549,20 @@ migrator.RegisterFunc("20240102_001", "创建订单表", ...)
 ### 3. 错误处理
 
 ```go
-// ✅ 完整的错误处理
+//  完整的错误处理
 func runMigrations() error {
     conn, err := db.DefaultManager().Connection("default")
     if err != nil {
         return fmt.Errorf("获取连接失败: %w", err)
     }
-    
+
     migrator := migration.NewMigrator(conn, logger.Default())
     setupMigrations(migrator)
-    
+
     if err := migrator.Up(); err != nil {
         return fmt.Errorf("迁移失败: %w", err)
     }
-    
+
     return nil
 }
 ```
@@ -600,12 +570,12 @@ func runMigrations() error {
 ### 4. 生产环境建议
 
 ```go
-// ✅ 生产环境使用传统迁移
+//  生产环境使用传统迁移
 // - 可以回滚
 // - 有版本记录
 // - 支持数据迁移
 
-// ⚠️ 开发环境可以使用 AutoMigrate
+//  开发环境可以使用 AutoMigrate
 // - 快速迭代
 // - 自动检测变更
 // - 无需手写 SQL
@@ -619,8 +589,8 @@ migrator.RegisterFunc("20240101_005", "迁移用户状态",
     func(conn db.Connection) error {
         // 数据迁移
         _, err := conn.Exec(`
-            UPDATE users 
-            SET status = 'active' 
+            UPDATE users
+            SET status = 'active'
             WHERE status IS NULL
         `)
         return err
@@ -628,8 +598,8 @@ migrator.RegisterFunc("20240101_005", "迁移用户状态",
     func(conn db.Connection) error {
         // 回滚数据迁移
         _, err := conn.Exec(`
-            UPDATE users 
-            SET status = NULL 
+            UPDATE users
+            SET status = NULL
             WHERE status = 'active'
         `)
         return err
@@ -637,7 +607,7 @@ migrator.RegisterFunc("20240101_005", "迁移用户状态",
 )
 ```
 
-## 🔗 相关文档
+## 相关文档
 
 - [模型系统](Model-System) - 模型定义和 TORM 标签
 - [配置指南](Configuration) - 数据库连接配置

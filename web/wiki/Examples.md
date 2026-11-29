@@ -2,7 +2,7 @@
 
 本页面提供 TORM 框架的完整使用示例，涵盖基础 CRUD、复杂查询和模型使用。
 
-## 🚀 快速开始
+## 快速开始
 
 ```go
 package main
@@ -23,28 +23,28 @@ func main() {
         Password: "password",
         Charset:  "utf8mb4",
     })
-    
+
     // 2. 查询数据
     users, _ := torm.Table("users").
         Where("status", "=", "active").
         OrderBy("created_at", "desc").
         Limit(10).
         Get()
-    
+
     fmt.Printf("查询到 %d 个用户\n", len(users))
-    
+
     // 3. 插入数据
     id, _ := torm.Table("users").Insert(map[string]interface{}{
         "name":   "张三",
         "email":  "zhangsan@example.com",
         "status": "active",
     })
-    
+
     fmt.Printf("新用户 ID: %d\n", id)
 }
 ```
 
-## 📝 基础 CRUD
+## 基础 CRUD
 
 ### 创建记录
 
@@ -124,7 +124,7 @@ affected, err := torm.Table("users").
 err := torm.Table("logs").Truncate()
 ```
 
-## 🔍 条件查询
+## 条件查询
 
 ### 基础条件
 
@@ -176,7 +176,7 @@ users, _ := torm.Table("users").
     Get()
 ```
 
-## 📊 聚合查询
+## 聚合查询
 
 ```go
 // 计数
@@ -193,7 +193,7 @@ maxPrice, _ := torm.Table("products").Max("price")
 minPrice, _ := torm.Table("products").Min("price")
 ```
 
-## 🔗 JOIN 查询
+## JOIN 查询
 
 ```go
 // INNER JOIN
@@ -217,7 +217,7 @@ results, _ := torm.Table("orders").
     Get()
 ```
 
-## 📄 分页查询
+## 分页查询
 
 ```go
 // 基础分页
@@ -239,7 +239,7 @@ users, _ := torm.Table("users").
     Get()
 ```
 
-## 💼 事务处理
+## 事务处理
 
 ```go
 // 闭包事务（推荐）
@@ -252,7 +252,7 @@ err := torm.Transaction(func(tx torm.TransactionInterface) error {
     if err != nil {
         return err // 自动回滚
     }
-    
+
     // 创建订单
     _, err = tx.Exec(
         "INSERT INTO orders (user_id, amount, status) VALUES (?, ?, ?)",
@@ -261,7 +261,7 @@ err := torm.Transaction(func(tx torm.TransactionInterface) error {
     if err != nil {
         return err // 自动回滚
     }
-    
+
     return nil // 自动提交
 })
 
@@ -283,7 +283,7 @@ if err != nil {
 tx.Commit()
 ```
 
-## 💾 缓存查询
+## 缓存查询
 
 ```go
 // 缓存查询结果 5 分钟
@@ -302,7 +302,7 @@ users, _ := torm.Table("users").
 torm.ClearCacheByTags("users")
 ```
 
-## 🏗️ 模型使用
+## 模型使用
 
 ```go
 import "github.com/zhoudm1743/torm/model"
@@ -329,28 +329,28 @@ func main() {
         "email": "zhangsan@example.com",
     })
     user.Save()
-    
+
     // 查询
     user2 := NewUser()
     user2.Find(1)
     fmt.Println(user2.GetAttribute("name"))
-    
+
     // 更新
     user2.SetAttribute("name", "李四")
     user2.Save()
-    
+
     // 软删除
     user2.SoftDelete()
-    
+
     // 恢复
     user2.Restore()
-    
+
     // 强制删除
     user2.ForceDelete()
 }
 ```
 
-## 🔄 关联关系
+## 关联关系
 
 ```go
 // 定义关联
@@ -371,7 +371,7 @@ users, _ := user.WithConstraint("Posts", func(q *QueryBuilder) *QueryBuilder {
 }).Get()
 ```
 
-## 🌐 多数据库
+## 多数据库
 
 ```go
 // 配置多个连接
@@ -402,7 +402,7 @@ reports, _ := torm.Table("reports", "postgres").Get()
 cache, _ := torm.Table("cache", "sqlite").Get()
 ```
 
-## 🔧 调试
+## 调试
 
 ```go
 // 获取 SQL 语句
@@ -418,7 +418,7 @@ fmt.Printf("Args: %v\n", args)
 torm.EnableSQLLogging()
 ```
 
-## 🔗 相关文档
+## 相关文档
 
 - [查询构建器](Query-Builder) - 完整查询 API
 - [模型系统](Model-System) - 模型详细用法

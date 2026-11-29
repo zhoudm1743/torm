@@ -2,13 +2,13 @@
 
 TORM 的安装非常简单，只需几个命令即可完成。
 
-## 📋 系统要求
+## 系统要求
 
 - **Go 版本**: 1.19 或更高
 - **操作系统**: Linux、macOS、Windows
 - **数据库**: MySQL 5.7+、PostgreSQL 10+、SQLite 3.25+
 
-## 🚀 快速安装
+## 快速安装
 
 ### 使用 go get
 
@@ -34,17 +34,13 @@ require github.com/zhoudm1743/torm v1.4.1
 go mod tidy
 ```
 
-## 🔧 数据库驱动
+## 数据库驱动
 
 TORM 已内置常用数据库驱动，通常无需额外安装：
 
-| 数据库 | 驱动包 | 状态 |
-|--------|--------|------|
-| MySQL | github.com/go-sql-driver/mysql | ✅ 已内置 |
-| PostgreSQL | github.com/lib/pq | ✅ 已内置 |
-| SQLite | github.com/glebarez/sqlite | ✅ 已内置 |
+| 数据库 | 驱动包 | 状态 |  |--------|--------|------|  | MySQL | github.com/go-sql-driver/mysql |  已内置 |  | PostgreSQL | github.com/lib/pq |  已内置 |  | SQLite | github.com/glebarez/sqlite |  已内置 |
 
-## ✅ 验证安装
+## 验证安装
 
 创建测试文件 `main.go`：
 
@@ -65,7 +61,7 @@ func main() {
     if err != nil {
         panic(err)
     }
-    
+
     fmt.Printf("TORM v%s 安装成功！\n", torm.GetVersion())
 }
 ```
@@ -77,7 +73,7 @@ go run main.go
 # 输出: TORM v1.4.1 安装成功！
 ```
 
-## 🐳 Docker 环境
+## Docker 环境
 
 ### Dockerfile 示例
 
@@ -119,7 +115,7 @@ services:
       - "3306:3306"
 ```
 
-## 🔧 常见问题
+## 常见问题
 
 ### 网络问题
 
@@ -147,7 +143,7 @@ go mod tidy
 CGO_ENABLED=0 go build
 ```
 
-## 📚 下一步
+## 下一步
 
 安装完成后，查看以下文档开始使用：
 

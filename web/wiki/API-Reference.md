@@ -2,7 +2,7 @@
 
 TORM API 完整参考文档，包含所有核心接口、方法和参数说明。
 
-## 📋 目录
+## 目录
 
 - [全局函数](#全局函数)
 - [数据库连接](#数据库连接)
@@ -12,7 +12,7 @@ TORM API 完整参考文档，包含所有核心接口、方法和参数说明�
 - [缓存接口](#缓存接口)
 - [迁移接口](#迁移接口)
 
-## 🌐 全局函数
+## 全局函数
 
 ### torm 包入口函数
 
@@ -45,7 +45,7 @@ func Close(name ...string) error
 func CloseAll() error
 ```
 
-## 🔌 数据库连接
+## 数据库连接
 
 ### Config 配置结构体
 
@@ -58,16 +58,16 @@ type Config struct {
     Username        string        // 用户名
     Password        string        // 密码
     Charset         string        // 字符集，默认 "utf8mb4"
-    
+
     // 连接池配置
     MaxOpenConns    int           // 最大打开连接数，默认 100
     MaxIdleConns    int           // 最大空闲连接数，默认 10
     ConnMaxLifetime time.Duration // 连接最大生存时间，默认 1小时
     ConnMaxIdleTime time.Duration // 连接最大空闲时间，默认 30分钟
-    
+
     // SSL配置 (PostgreSQL)
     SSLMode         string        // SSL模式: "disable", "require", "verify-ca"
-    
+
     // 日志配置
     LogQueries      bool          // 是否记录查询日志
 }
@@ -99,7 +99,7 @@ err = torm.Close("default")
 err = torm.CloseAll()
 ```
 
-## 🔍 查询构建器
+## 查询构建器
 
 ### 创建查询
 
@@ -327,7 +327,7 @@ type Pagination struct {
 }
 ```
 
-## 📊 模型接口
+## 模型接口
 
 ### BaseModel 方法
 
@@ -390,7 +390,7 @@ func (m *BaseModel) ToJSON() (string, error)
 func (m *BaseModel) AutoMigrate(models ...interface{}) error
 ```
 
-## 🔄 事务接口
+## 事务接口
 
 ### TransactionInterface
 
@@ -431,7 +431,7 @@ if err != nil {
 err = tx.Commit()
 ```
 
-## 💾 缓存接口
+## 缓存接口
 
 ### CacheInterface
 
@@ -456,7 +456,7 @@ type FullCacheInterface interface {
 }
 ```
 
-## 📜 迁移接口
+## 迁移接口
 
 ### Migrator
 
@@ -484,7 +484,7 @@ func (m *Migrator) Status() ([]*MigrationStatus, error)
 err := model.AutoMigrate(&User{}, &Post{}, &Comment{})
 ```
 
-## 🔗 相关文档
+## 相关文档
 
 - [查询构建器](Query-Builder) - 查询构建器详细用法
 - [模型系统](Model-System) - 模型系统详细说明

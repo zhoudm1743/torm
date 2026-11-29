@@ -2,7 +2,7 @@
 
 TORM 提供完整的日志系统，支持 SQL 查询日志、多级别日志和结构化输出。
 
-## 🚀 快速开始
+## 快速开始
 
 ```go
 import "github.com/zhoudm1743/torm"
@@ -19,7 +19,7 @@ users, _ := torm.Table("users").
 // 2024-01-20 10:30:15 [DEBUG] Query executed [sql SELECT * FROM users WHERE status = ? args [active] duration 2.5ms]
 ```
 
-## 🗄️ SQL 查询日志
+## SQL 查询日志
 
 ### 启用方式
 
@@ -80,7 +80,7 @@ err := torm.Transaction(func(tx torm.TransactionInterface) error {
 // [DEBUG] Transaction committed [connection default duration 8.5ms]
 ```
 
-## 📊 日志级别
+## 日志级别
 
 ```go
 import "github.com/zhoudm1743/torm/logger"
@@ -111,7 +111,7 @@ if isProduction {
 }
 ```
 
-## 📝 独立日志记录器
+## 独立日志记录器
 
 ```go
 import "github.com/zhoudm1743/torm/logger"
@@ -131,7 +131,7 @@ if err != nil {
 fileLogger.Info("应用启动", "version", "1.4.1")
 ```
 
-## 💡 最佳实践
+## 最佳实践
 
 ### 性能考虑
 
@@ -155,16 +155,16 @@ if isDevelopment {
 // 临时启用 SQL 日志进行调试
 func debugSlowQuery() {
     torm.EnableSQLLogging()
-    
+
     // 执行可能有问题的查询
     results, _ := torm.Table("large_table").
         Join("related_table", "large_table.id", "=", "related_table.large_id").
         Where("status", "=", "active").
         Get()
-    
+
     // 查看 SQL 日志分析性能
     log.Printf("查询结果数量: %d", len(results))
-    
+
     // 恢复生产环境日志级别
     torm.SetSQLLogging(logger.ERROR, true)
 }
@@ -185,7 +185,7 @@ user := map[string]interface{}{
 // user["password"] = "secret123" // 会在日志中显示明文！
 ```
 
-## 🔗 相关文档
+## 相关文档
 
 - [配置文档](Configuration) - 日志配置选项
 - [性能优化](Performance) - 日志性能优化

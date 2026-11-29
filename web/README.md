@@ -2,7 +2,7 @@
 
 这是 TORM (Go语言ORM库) 的官方网站源代码。
 
-## 🌟 特性
+##  特性
 
 - **绿色主题**: 以绿色为主题色的现代化设计
 - **毛玻璃效果**: 使用 backdrop-filter 实现的毛玻璃效果
@@ -13,7 +13,7 @@
 - **TORM 统一标签**: 展示最新的 `torm` 标签语法
 - **大小写不敏感**: 支持各种大小写组合的标签语法
 
-## 📁 文件结构
+##  文件结构
 
 ```
 web/
@@ -30,7 +30,7 @@ web/
 └── README.md           # 本文件
 ```
 
-## 💡 TORM 标签特性
+##  TORM 标签特性
 
 ### 统一标签语法
 
@@ -75,7 +75,7 @@ func init() {
 }
 ```
 
-## 🚀 使用方法
+##  使用方法
 
 ### 本地运行
 
@@ -103,7 +103,7 @@ go run -m httptest.NewServer
 - **GitHub Pages**: 推送到 gh-pages 分支
 - **传统服务器**: 上传到 Web 服务器目录
 
-## 🎨 设计特色
+##  设计特色
 
 ### 颜色系统
 
@@ -128,10 +128,10 @@ go run -m httptest.NewServer
 ### 响应式断点
 
 - **桌面端**: > 1024px
-- **平板端**: 768px - 1024px  
+- **平板端**: 768px - 1024px
 - **移动端**: < 768px
 
-## 🛠️ 技术栈
+##  技术栈
 
 - **HTML5**: 语义化标签
 - **CSS3**: 现代CSS特性（Grid, Flexbox, backdrop-filter）
@@ -153,7 +153,7 @@ go run -m httptest.NewServer
 - **事务处理**: 完整的事务支持
 - **多数据库**: MySQL、PostgreSQL、SQLite、MongoDB 支持
 
-## 📚 文档系统
+##  文档系统
 
 文档系统会自动从 `../wiki/` 目录加载 Markdown 文件：
 
@@ -177,7 +177,7 @@ go run -m httptest.NewServer
 }
 ```
 
-## 🔧 自定义配置
+##  自定义配置
 
 ### 修改主题色
 
@@ -197,49 +197,49 @@ go run -m httptest.NewServer
 - **多语言**: 扩展语言选择器功能
 - **评论系统**: 集成第三方评论系统
 
-## 🎯 性能优化
+##  性能优化
 
 - **图片优化**: 使用 SVG 格式的 LOGO
 - **字体优化**: 使用 Google Fonts 的 font-display: swap
 - **代码分割**: JavaScript 按页面分离
 - **缓存策略**: 适合设置较长的缓存时间
 
-## 📱 移动端优化
+##  移动端优化
 
 - **触摸友好**: 按钮尺寸适合手指点击
 - **手势支持**: 滑动关闭侧边栏
 - **性能优化**: 节流滚动事件处理
 - **可访问性**: 支持键盘导航
 
-## 🔍 SEO 优化
+##  SEO 优化
 
 - **语义化HTML**: 正确使用标题层级
 - **Meta标签**: 适当的描述和关键词
 - **Open Graph**: 社交媒体分享优化
 - **结构化数据**: 可添加 JSON-LD 数据
 
-## 🤝 贡献指南
+##  贡献指南
 
 1. Fork 本仓库
 2. 创建特性分支
 3. 提交更改
 4. 发起 Pull Request
 
-## 📄 许可证
+##  许可证
 
 本项目采用与 TORM 项目相同的许可证。
 
-## 📈 更新历史
+##  更新历史
 
 ### v1.3.0 (最新)
-- ✅ 引入统一的 `torm` 标签语法
-- ✅ 支持大小写不敏感的标签解析
-- ✅ 新增 AutoMigrate 自动迁移功能
-- ✅ 增强的 WHERE 查询方法（NULL、BETWEEN、EXISTS 等）
-- ✅ 高级排序功能（OrderRand、OrderField、FieldRaw）
-- ✅ 新增 `NewBaseModelWithAutoDetect` 方法
-- ✅ 精确的类型长度和精度控制
+-  引入统一的 `torm` 标签语法
+-  支持大小写不敏感的标签解析
+-  新增 AutoMigrate 自动迁移功能
+-  增强的 WHERE 查询方法（NULL、BETWEEN、EXISTS 等）
+-  高级排序功能（OrderRand、OrderField、FieldRaw）
+-  新增 `NewBaseModelWithAutoDetect` 方法
+-  精确的类型长度和精度控制
 
 ---
 
-**💚 感谢使用 TORM！** 
+** 感谢使用 TORM！** 

@@ -2,7 +2,7 @@
 
 本文档汇总了使用 TORM 的最佳实践，包括代码组织、性能优化和安全性建议。
 
-## 🏗️ 项目结构
+## 项目结构
 
 ### 推荐的目录结构
 
@@ -74,48 +74,48 @@ func (s *UserService) CreateUser(data map[string]interface{}) (int64, error) {
     if err := s.validateUserData(data); err != nil {
         return 0, err
     }
-    
+
     return torm.Table("users").Insert(data)
 }
 ```
 
-## 🔍 查询最佳实践
+## 查询最佳实践
 
 ### 选择性字段查询
 
 ```go
-// ✅ 好的做法：只查询需要的字段
+//  好的做法：只查询需要的字段
 users, _ := torm.Table("users").
     Select("id", "name", "email").
     Where("status", "=", "active").
     Get()
 
-// ❌ 避免：查询所有字段
+//  避免：查询所有字段
 // users, _ := torm.Table("users").Get()
 ```
 
 ### 使用参数化查询
 
 ```go
-// ✅ 好的做法：使用参数绑定
+//  好的做法：使用参数绑定
 users, _ := torm.Table("users").
     Where("email", "=", userEmail).
     Where("status", "=", "active").
     Get()
 
-// ❌ 危险做法：字符串拼接
+//  危险做法：字符串拼接
 // sql := "SELECT * FROM users WHERE email = '" + userEmail + "'"
 ```
 
 ### 分页查询优化
 
 ```go
-// ✅ 小数据量：传统分页
+//  小数据量：传统分页
 result, _ := torm.Table("users").
     Where("status", "=", "active").
     Paginate(page, 20)
 
-// ✅ 大数据量：游标分页
+//  大数据量：游标分页
 users, _ := torm.Table("users").
     Where("id", ">", lastID).
     Where("status", "=", "active").
@@ -124,22 +124,22 @@ users, _ := torm.Table("users").
     Get()
 ```
 
-## 🔒 安全性
+## 安全性
 
 ### SQL 注入防护
 
 ```go
-// ✅ 好的做法：使用参数绑定
+//  好的做法：使用参数绑定
 users, _ := torm.Table("users").
     Where("email", "=", userInput).
     Get()
 
-// ✅ 好的做法：使用 WhereIn
+//  好的做法：使用 WhereIn
 users, _ := torm.Table("users").
     WhereIn("id", userIDs).
     Get()
 
-// ❌ 危险做法：直接拼接用户输入
+//  危险做法：直接拼接用户输入
 // query.WhereRaw("email = '" + userInput + "'")
 ```
 
@@ -156,7 +156,7 @@ type User struct {
 // 密码加密
 func (u *User) SetPassword(password string) error {
     hashedPassword, err := bcrypt.GenerateFromPassword(
-        []byte(password), 
+        []byte(password),
         bcrypt.DefaultCost,
     )
     if err != nil {
@@ -170,14 +170,14 @@ func (u *User) SetPassword(password string) error {
 func (u *User) CheckPassword(password string) bool {
     hashedPassword := u.GetAttribute("password").(string)
     err := bcrypt.CompareHashAndPassword(
-        []byte(hashedPassword), 
+        []byte(hashedPassword),
         []byte(password),
     )
     return err == nil
 }
 ```
 
-## ⚠️ 错误处理
+## 错误处理
 
 ### 统一错误处理
 
@@ -195,13 +195,13 @@ func (s *UserService) CreateUser(data map[string]interface{}) (int64, error) {
     if err == nil && existing != nil {
         return 0, ErrEmailExists
     }
-    
+
     id, err := torm.Table("users").Insert(data)
     if err != nil {
         log.Printf("创建用户失败: %v", err)
         return 0, fmt.Errorf("创建用户失败: %w", err)
     }
-    
+
     return id, nil
 }
 ```
@@ -219,9 +219,9 @@ func (s *UserService) CreateUserWithProfile(userData, profileData map[string]int
         if err != nil {
             return fmt.Errorf("创建用户失败: %w", err)
         }
-        
+
         userID, _ := result.LastInsertId()
-        
+
         // 创建档案
         _, err = tx.Exec(
             "INSERT INTO profiles (user_id, bio) VALUES (?, ?)",
@@ -230,13 +230,13 @@ func (s *UserService) CreateUserWithProfile(userData, profileData map[string]int
         if err != nil {
             return fmt.Errorf("创建档案失败: %w", err)
         }
-        
+
         return nil
     })
 }
 ```
 
-## 🧪 测试策略
+## 测试策略
 
 ### 单元测试
 
@@ -247,7 +247,7 @@ func TestUserService_CreateUser(t *testing.T) {
         Driver:   "sqlite",
         Database: ":memory:",
     })
-    
+
     // 创建测试表
     torm.Table("users", "test").Exec(`
         CREATE TABLE users (
@@ -256,7 +256,7 @@ func TestUserService_CreateUser(t *testing.T) {
             email TEXT UNIQUE
         )
     `)
-    
+
     tests := []struct {
         name     string
         userData map[string]interface{}
@@ -271,7 +271,7 @@ func TestUserService_CreateUser(t *testing.T) {
             wantErr: false,
         },
     }
-    
+
     for _, tt := range tests {
         t.Run(tt.name, func(t *testing.T) {
             id, err := torm.Table("users", "test").Insert(tt.userData)
@@ -286,7 +286,7 @@ func TestUserService_CreateUser(t *testing.T) {
 }
 ```
 
-## 💡 其他建议
+## 其他建议
 
 ### 1. 使用连接池
 
@@ -314,10 +314,10 @@ torm.ClearCacheByTags("config")
 ### 3. 使用预加载避免 N+1
 
 ```go
-// ✅ 使用预加载
+//  使用预加载
 users, _ := user.With("Posts", "Profile").Get()
 
-// ❌ 避免循环查询
+//  避免循环查询
 // for _, user := range users {
 //     posts, _ := torm.Table("posts").Where("user_id", "=", user["id"]).Get()
 // }
@@ -337,7 +337,7 @@ if isProduction {
 }
 ```
 
-## 🔗 相关文档
+## 相关文档
 
 - [查询构建器](Query-Builder) - 查询最佳实践
 - [模型系统](Model-System) - 模型设计指南

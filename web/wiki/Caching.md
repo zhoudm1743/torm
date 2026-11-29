@@ -2,7 +2,7 @@
 
 TORM 提供了完整的缓存系统，支持内存缓存、Redis 缓存和自定义缓存实现。缓存系统与查询构建器无缝集成，支持自动缓存键生成、TTL 管理和标签清理。
 
-## 📋 目录
+## 目录
 
 - [快速开始](#快速开始)
 - [缓存类型](#缓存类型)
@@ -14,7 +14,7 @@ TORM 提供了完整的缓存系统，支持内存缓存、Redis 缓存和自定
 - [自定义缓存](#自定义缓存)
 - [最佳实践](#最佳实践)
 
-## 🚀 快速开始
+## 快速开始
 
 ### 基础查询缓存
 
@@ -37,7 +37,7 @@ users2, err := torm.Table("users", "default").
     Get()
 ```
 
-## 🔄 缓存类型
+## 缓存类型
 
 ### 内存缓存（默认）
 
@@ -56,7 +56,7 @@ users2, err := torm.Table("users", "default").
 - 完全可定制
 - 可集成任何第三方缓存
 
-## 🔍 查询缓存
+## 查询缓存
 
 ### 基础缓存
 
@@ -122,7 +122,7 @@ staticData, err := torm.Table("categories", "default").
     Get()
 ```
 
-## 🏷️ 标签缓存
+## 标签缓存
 
 标签缓存允许对相关缓存项进行分组管理。
 
@@ -162,19 +162,19 @@ func updateUser(userID int, data map[string]interface{}) error {
     _, err := torm.Table("users", "default").
         Where("id", "=", userID).
         Update(data)
-    
+
     if err != nil {
         return err
     }
-    
+
     // 清理用户相关缓存
     torm.ClearCacheByTags("users", "active_users")
-    
+
     return nil
 }
 ```
 
-## 🎛️ 缓存管理
+## 缓存管理
 
 ### 缓存统计
 
@@ -204,7 +204,7 @@ func init() {
 }
 ```
 
-## 💾 内存缓存
+## 内存缓存
 
 TORM 提供高性能的分片式内存缓存。
 
@@ -269,7 +269,7 @@ fmt.Printf("淘汰项数: %v\n", stats["total_evicted"])
 cache.ResetStats()
 ```
 
-## 🔴 Redis 缓存
+## Redis 缓存
 
 ### 配置 Redis
 
@@ -344,7 +344,7 @@ func createRedisClient(config *db.RedisConfig) (db.RedisInterface, error) {
 }
 ```
 
-## 🛠️ 自定义缓存
+## 自定义缓存
 
 ### 实现缓存接口
 
@@ -410,7 +410,7 @@ customCache, _ := manager.GetCache("custom")
 customCache.Set("key", "value", time.Minute)
 ```
 
-## 📊 缓存管理器
+## 缓存管理器
 
 ### 多缓存实例
 
@@ -438,7 +438,7 @@ manager.RemoveCache("custom")
 manager.CloseAll()
 ```
 
-## 💡 最佳实践
+## 最佳实践
 
 ### 1. 合理设置 TTL
 
@@ -480,7 +480,7 @@ func updateUser(userID int, data map[string]interface{}) error {
     _, err := torm.Table("users", "default").
         Where("id", "=", userID).
         Update(data)
-    
+
     if err == nil {
         torm.ClearCacheByTags("users")
     }
@@ -495,10 +495,10 @@ func updateUser(userID int, data map[string]interface{}) error {
 err := torm.Transaction(func(tx torm.TransactionInterface) error {
     builder, _ := torm.Table("users", "default")
     builder.InTransaction(tx)
-    
+
     // 事务中不使用缓存，确保数据一致性
     users, err := builder.Where("status", "=", "active").Get()
-    
+
     return err
 }, "default")
 ```
@@ -546,7 +546,7 @@ func monitorCache() {
 }
 ```
 
-## 🔗 相关文档
+## 相关文档
 
 - [查询构建器](Query-Builder) - 查询缓存集成
 - [配置指南](Configuration) - 缓存配置

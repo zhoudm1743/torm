@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+    <!-- AI agents: 结构化文档入口 llms.txt，全量文档 llms-full.txt -->
+    <link rel="alternate" type="text/markdown" title="llms.txt" href="/llms.txt">
+    <link rel="alternate" type="text/markdown" title="llms-full.txt" href="/llms-full.txt">
+    <meta name="ai-docs" content="/llms.txt">
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TORM - Go语言的优雅ORM库</title>
@@ -56,15 +61,15 @@
                     </div>
                     <div class="hero-stats">
                         <div class="stat-item">
-                            <span class="stat-icon">⭐</span>
+                            <span class="stat-icon"></span>
                             <span class="stat-text">GitHub stars</span>
                         </div>
                         <div class="stat-item">
-                            <span class="stat-icon">🍴</span>
+                            <span class="stat-icon"></span>
                             <span class="stat-text">GitHub forks</span>
                         </div>
                         <div class="stat-item">
-                            <span class="stat-icon">👥</span>
+                            <span class="stat-icon"></span>
                             <span class="stat-text">贡献者</span>
                         </div>
                     </div>
@@ -78,42 +83,42 @@
                 <h2 class="section-title">为什么选择TORM</h2>
                 <div class="features-grid">
                     <div class="feature-card">
-                        <div class="feature-icon">⚡</div>
+                        <div class="feature-icon"></div>
                         <h3>零配置启动</h3>
                         <p>一行代码完成数据库连接和表创建，无需复杂配置</p>
                     </div>
                     <div class="feature-card">
-                        <div class="feature-icon">🏷️</div>
+                        <div class="feature-icon"></div>
                         <h3>丰富TORM标签</h3>
                         <p>30+种标签覆盖所有数据库特性，精确控制表结构</p>
                     </div>
                     <div class="feature-card">
-                        <div class="feature-icon">🔄</div>
+                        <div class="feature-icon"></div>
                         <h3>智能自动迁移</h3>
                         <p>自动检测模型变更，安全更新表结构，保护现有数据</p>
                     </div>
                     <div class="feature-card">
-                        <div class="feature-icon">🌐</div>
+                        <div class="feature-icon"></div>
                         <h3>跨数据库兼容</h3>
                         <p>MySQL、PostgreSQL、SQLite、SQL Server无缝切换，一套代码多环境</p>
                     </div>
                     <div class="feature-card">
-                        <div class="feature-icon">🔗</div>
+                        <div class="feature-icon"></div>
                         <h3>强大查询构建器</h3>
                         <p>参数化查询、数组参数、自动占位符适配</p>
                     </div>
                     <div class="feature-card">
-                        <div class="feature-icon">💼</div>
+                        <div class="feature-icon"></div>
                         <h3>自动事务管理</h3>
                         <p>简洁的事务API，自动提交回滚，确保数据一致性</p>
                     </div>
                     <div class="feature-card">
-                        <div class="feature-icon">🚀</div>
+                        <div class="feature-icon"></div>
                         <h3>高性能优化</h3>
                         <p>零反射查询、连接池优化、批量操作原生支持</p>
                     </div>
                     <div class="feature-card">
-                        <div class="feature-icon">🎯</div>
+                        <div class="feature-icon"></div>
                         <h3>生产就绪</h3>
                         <p>完整测试覆盖、详细文档、丰富示例</p>
                     </div>
@@ -141,7 +146,7 @@ import (
     "github.com/zhoudm1743/torm"
 )
 
-// 用户模型 
+// 用户模型
 type User struct {
     torm.BaseModel
     ID        int       `json:"id" torm:"primary_key,auto_increment"`
@@ -154,7 +159,7 @@ type User struct {
 }
 
 func main() {
-    // 🚀 三步快速上手 TORM
+    //  三步快速上手 TORM
 
     // 第1步：配置数据库（支持MySQL、PostgreSQL、SQLite、SQL Server）
     torm.AddConnection("default", &torm.Config{
@@ -168,7 +173,7 @@ func main() {
 
     // 第2步：自动创建表结构
     torm.AutoMigrate(&User{})
-    
+
     // 第3步：开始使用 - 创建、查询、更新、删除
     // 创建用户
     newUser := &User{
@@ -177,57 +182,57 @@ func main() {
         Age:      25,
     }
     newUser.Save()
-    
+
     // 查询用户
     users, _ := torm.Table("users").
         Where("status", "=", "active").
         Where("age", ">=", 18).
         OrderBy("created_at", "desc").
         Get()
-    
+
     fmt.Printf("查询到 %d 个活跃用户\n", len(users))
 }</code></pre>
                     </div>
                     <div class="tab-content" id="model">
-                        <pre><code class="language-go">// 🏷️ TORM标签系统 - 30+种标签精确控制表结构
+                        <pre><code class="language-go">//  TORM标签系统 - 30+种标签精确控制表结构
 
 type Product struct {
     torm.BaseModel
-    
+
     // 主键和自增
     ID int64 `torm:"primary_key,auto_increment,comment:产品ID"`
-    
+
     // 字符串类型和长度控制
     Name     string `torm:"type:varchar,size:200,comment:产品名称"`
     SKU      string `torm:"type:varchar,size:50,unique,comment:产品编码"`
     Category string `torm:"type:varchar,size:20,default:normal,index"`
-    
+
     // 数值类型和精度控制
     Price  float64 `torm:"type:decimal,precision:10,scale:2,comment:价格"`
     Stock  int     `torm:"type:int,unsigned,default:0,comment:库存"`
     Weight float64 `torm:"type:decimal,precision:8,scale:3,comment:重量"`
-    
+
     // 布尔和默认值
     IsActive bool `torm:"type:boolean,default:1,comment:是否启用"`
     IsNew    bool `torm:"type:boolean,default:0,comment:是否新品"`
-    
+
     // 文本类型
     Description string `torm:"type:text,comment:产品描述"`
     Features    string `torm:"type:longtext,comment:产品特性"`
-    
+
     // 二进制和JSON类型
     Image    []byte                 `torm:"type:blob,comment:产品图片"`
     Settings map[string]interface{} `torm:"type:json,comment:设置信息"`
     Tags     []string               `torm:"type:json,comment:标签列表"`
-    
+
     // 索引类型
     SearchKey string `torm:"type:varchar,size:200,fulltext,comment:搜索关键词"`
     Location  string `torm:"type:varchar,size:100,spatial,comment:地理位置"`
-    
+
     // 外键和关联
     CategoryID int `torm:"type:int,references:categories.id,on_delete:cascade"`
     BrandID    int `torm:"type:int,references:brands.id,on_delete:set_null"`
-    
+
     // 自动时间戳
     CreatedAt time.Time `torm:"auto_create_time,comment:创建时间"`
     UpdatedAt time.Time `torm:"auto_update_time,comment:更新时间"`
@@ -237,7 +242,7 @@ type Product struct {
 func main() {
     // 自动创建表、索引、外键、约束
     torm.AutoMigrate(&Product{})
-    
+
     // 生成的MySQL DDL示例：
     // CREATE TABLE products (
     //   id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '产品ID',
@@ -311,7 +316,7 @@ func crossDatabase() {
 }</code></pre>
                     </div>
                     <div class="tab-content" id="transaction">
-                        <pre><code class="language-go">// 🔗 查询构建器 & 事务处理
+                        <pre><code class="language-go">//  查询构建器 & 事务处理
 
 // 基础查询 - 链式调用
 users, _ := torm.Table("users").
@@ -348,7 +353,7 @@ err := torm.Transaction(func(tx torm.TransactionInterface) error {
     if err != nil {
         return err // 自动回滚
     }
-    
+
     _, err = tx.Exec("UPDATE users SET balance = balance - ? WHERE id = ?",
                     99.99, 123)
     if err != nil {
