@@ -265,11 +265,18 @@ func parseModelMeta(model interface{}) *ModelMeta {
 	}
 
 	// 获取表名
-	if tabler, ok := model.(Tabler); ok {
-		meta.TableName = tabler.TableName()
-	} else if getter, ok := model.(interface{ GetTableName() string }); ok {
+	// 注意：内嵌 BaseModel 的结构体会同时提升获得 TableName() 与 GetTableName()
+	// 两个方法，零值结构体上二者都返回空串，因此必须判空后再回落，
+	// 否则自定义 GetTableName() 会被提升的空 TableName() 短路（AutoMigrate 报"无法确定表名"）
+	if getter, ok := model.(interface{ GetTableName() string }); ok {
 		meta.TableName = getter.GetTableName()
-	} else {
+	}
+	if meta.TableName == "" {
+		if tabler, ok := model.(Tabler); ok {
+			meta.TableName = tabler.TableName()
+		}
+	}
+	if meta.TableName == "" {
 		// 从类型名推断表名
 		modelType := reflect.TypeOf(model)
 		if modelType.Kind() == reflect.Ptr {

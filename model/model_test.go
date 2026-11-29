@@ -1190,3 +1190,37 @@ func TestInferTimestampFields(t *testing.T) {
 		t.Errorf("Expected updated_at field 'updated_at', got '%s'", updatedAt)
 	}
 }
+
+// gormStyleUser 只定义 TableName()（GORM 风格）的模型
+type gormStyleUser struct {
+	BaseModel
+	ID int `json:"id" torm:"primary_key,auto_increment"`
+}
+
+func (u *gormStyleUser) TableName() string { return "gorm_style_users" }
+
+// plainInferredModel 不定义任何表名方法，靠类型名推断
+type plainInferredModel struct {
+	BaseModel
+	ID int `json:"id" torm:"primary_key,auto_increment"`
+}
+
+// TestGetModelMetaTableName 回归：内嵌 BaseModel 会把空实现的 TableName()/GetTableName()
+// 提升到外层结构体，GetModelMeta 解析表名时必须判空回落，
+// 否则自定义 GetTableName() 会被短路，AutoMigrate 报"无法确定模型的表名"
+func TestGetModelMetaTableName(t *testing.T) {
+	// torm 风格：只定义 GetTableName()
+	if got := GetModelMeta(&TestUser{}).TableName; got != "test_users" {
+		t.Errorf("GetTableName 模型: expected 'test_users', got '%s'", got)
+	}
+
+	// GORM 风格：只定义 TableName()
+	if got := GetModelMeta(&gormStyleUser{}).TableName; got != "gorm_style_users" {
+		t.Errorf("TableName 模型: expected 'gorm_style_users', got '%s'", got)
+	}
+
+	// 两者都没有：类型名推断
+	if got := GetModelMeta(&plainInferredModel{}).TableName; got != "plain_inferred_model" {
+		t.Errorf("推断表名: expected 'plain_inferred_model', got '%s'", got)
+	}
+}
