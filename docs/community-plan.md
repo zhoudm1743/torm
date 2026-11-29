@@ -134,13 +134,15 @@ type Like struct {
 
 导航「社区」指向社区入口（建议独立子域 `community.inzj.cn`，也可路径 `/community`，二选一在反代决定）。
 
-## 6. 部署（1Panel 环境）
+## 6. 部署（1Panel 环境，已上线）
 
-1. 代码放 `/opt/community`，`.env`：`DB_HOST/DB_PORT/DB_USER/DB_PASS/DB_NAME=torm_community`、`JWT_SECRET`（随机32位）、`PORT=3000`、gin 运行模式 release
-2. 运行方式：**docker-compose**（`golang:1.21-alpine` 多阶段构建 → `alpine` 运行单二进制），重启策略 always
-3. openresty 反代：新增 `/opt/1panel/www/conf.d/community.inzj.cn.conf`，80 端口 `proxy_pass http://127.0.0.1:3000`，`proxy_set_header` 同主站；HTTPS 等 acme 任务完成后再加 443
-4. MySQL 连接走容器网络 `1Panel-mysql-YAds:3306` 或宿主机外网 IP
-5. go.mod 通过 `replace github.com/zhoudm1743/torm => ../torm`（本地联调）或伪版本引用（服务器构建）
+1. 代码放 `/opt/community/{torm,torm-community}`，`.env`（600）：`DB_HOST=1Panel-mysql-YAds`、`DB_USER=torm`、`DB_PASS`（见私有笔记）、`JWT_SECRET`（随机32位）、`PORT=3000`、`GIN_MODE=release`、`TZ=Asia/Shanghai`
+2. 运行方式：**docker-compose + Dockerfile.runtime**（alpine + 本地交叉编译的二进制，**服务器零构建**；⚠️ 教训：禁止在这台小内存机器上跑多阶段编译，会把主机压垮）。容器 `torm-community`，`127.0.0.1:3000`，restart=always，加入 `1panel-network`
+3. openresty 反代：`/opt/1panel/www/conf.d/community.inzj.cn.conf`，80 端口 `proxy_pass http://127.0.0.1:3000`（openresty 为 host 网络模式，直连宿主机回环）；HTTPS 等 acme 任务完成后再加 443
+4. MySQL 连接走容器网络 `1Panel-mysql-YAds:3306`
+5. go.mod 通过 `replace github.com/zhoudm1743/torm => ../torm`（本地联调）；服务器构建上下文为父目录 `/opt/community`，两个仓库并列拷贝
+6. 发布流程：本地 `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o dist/server ./cmd/server` → 传服务器 → `docker build -f Dockerfile.runtime -t torm-community:latest ..` → `docker compose up -d`
+7. **MySQL CLI 操作必须加 `--default-character-set=utf8mb4`**（docker exec 的 mysql 客户端默认 latin1，中文会双编码成乱码）
 
 ## 7. 安全清单
 
@@ -152,10 +154,10 @@ type Like struct {
 
 ## 8. 里程碑
 
-1. M1：torm 模型 + AutoMigrate + 种子数据，认证闭环（注册/登录/me）
-2. M2：版块/帖子/评论 CRUD + 页面渲染 + 分页
-3. M3：点赞、置顶/锁定、管理操作、限流与安全项
-4. M4：反代上线、主站导航「社区」改指社区地址、端到端验收
+1. M1：torm 模型 + AutoMigrate + 种子数据，认证闭环（注册/登录/me）✅
+2. M2：版块/帖子/评论 CRUD + 页面渲染 + 分页 ✅
+3. M3：点赞、置顶/锁定、管理操作、限流与安全项 ✅
+4. M4：反代上线、主站导航「社区」改指社区地址、端到端验收 ✅（2026-11-29，http://community.inzj.cn 上线）
 
 ## 9. 安全事件备忘（2026-11）
 
