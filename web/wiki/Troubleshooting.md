@@ -2,7 +2,7 @@
 
 本文档帮助你解决使用 TORM 时可能遇到的常见问题。
 
-## 连接问题
+##  连接问题
 
 ### MySQL 连接失败
 
@@ -70,7 +70,7 @@ config := &torm.Config{
 }
 ```
 
-## 查询问题
+##  查询问题
 
 ### 查询返回空结果
 
@@ -124,7 +124,7 @@ query.WhereIn("status", []interface{}{"active", "pending"})
 query.Where("status IN (?)", []string{"active", "pending"})
 ```
 
-## 事务问题
+##  事务问题
 
 ### 事务未提交
 
@@ -156,18 +156,18 @@ err := torm.Transaction(func(tx torm.TransactionInterface) error {
     if err != nil {
         return err
     }
-
+    
     // 嵌套事务会创建 Savepoint
     err = torm.Transaction(func(innerTx torm.TransactionInterface) error {
         _, err := innerTx.Exec("INSERT INTO logs (message) VALUES (?)", "日志")
         return err
     })
-
+    
     return err
 })
 ```
 
-## 迁移问题
+##  迁移问题
 
 ### 迁移表创建失败
 
@@ -194,7 +194,7 @@ for _, s := range status {
 migrator.Down(1) // 回滚 1 步
 ```
 
-## 性能问题
+##  性能问题
 
 ### 连接池耗尽
 
@@ -226,7 +226,7 @@ torm.EnableSQLLogging()
 // 在数据库中执行 EXPLAIN SELECT ...
 ```
 
-## 调试技巧
+##  调试技巧
 
 ### 启用详细日志
 
@@ -261,7 +261,7 @@ if err != nil {
 fmt.Printf("TORM 版本: %s\n", torm.GetVersion())
 ```
 
-## 获取帮助
+##  获取帮助
 
 如果问题仍未解决：
 
@@ -273,7 +273,7 @@ fmt.Printf("TORM 版本: %s\n", torm.GetVersion())
    - 数据库版本
 3. 发送邮件到 zhoudm1743@163.com
 
-## 相关文档
+##  相关文档
 
 - [配置文档](Configuration) - 配置选项
 - [日志系统](Logging) - 日志配置

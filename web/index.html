@@ -1,11 +1,6 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-    <!-- AI agents: 结构化文档入口 llms.txt，全量文档 llms-full.txt -->
-    <link rel="alternate" type="text/markdown" title="llms.txt" href="/llms.txt">
-    <link rel="alternate" type="text/markdown" title="llms-full.txt" href="/llms-full.txt">
-    <meta name="ai-docs" content="/llms.txt">
-
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TORM - Go语言的优雅ORM库</title>
@@ -146,7 +141,7 @@ import (
     "github.com/zhoudm1743/torm"
 )
 
-// 用户模型
+// 用户模型 
 type User struct {
     torm.BaseModel
     ID        int       `json:"id" torm:"primary_key,auto_increment"`
@@ -173,7 +168,7 @@ func main() {
 
     // 第2步：自动创建表结构
     torm.AutoMigrate(&User{})
-
+    
     // 第3步：开始使用 - 创建、查询、更新、删除
     // 创建用户
     newUser := &User{
@@ -182,14 +177,14 @@ func main() {
         Age:      25,
     }
     newUser.Save()
-
+    
     // 查询用户
     users, _ := torm.Table("users").
         Where("status", "=", "active").
         Where("age", ">=", 18).
         OrderBy("created_at", "desc").
         Get()
-
+    
     fmt.Printf("查询到 %d 个活跃用户\n", len(users))
 }</code></pre>
                     </div>
@@ -198,41 +193,41 @@ func main() {
 
 type Product struct {
     torm.BaseModel
-
+    
     // 主键和自增
     ID int64 `torm:"primary_key,auto_increment,comment:产品ID"`
-
+    
     // 字符串类型和长度控制
     Name     string `torm:"type:varchar,size:200,comment:产品名称"`
     SKU      string `torm:"type:varchar,size:50,unique,comment:产品编码"`
     Category string `torm:"type:varchar,size:20,default:normal,index"`
-
+    
     // 数值类型和精度控制
     Price  float64 `torm:"type:decimal,precision:10,scale:2,comment:价格"`
     Stock  int     `torm:"type:int,unsigned,default:0,comment:库存"`
     Weight float64 `torm:"type:decimal,precision:8,scale:3,comment:重量"`
-
+    
     // 布尔和默认值
     IsActive bool `torm:"type:boolean,default:1,comment:是否启用"`
     IsNew    bool `torm:"type:boolean,default:0,comment:是否新品"`
-
+    
     // 文本类型
     Description string `torm:"type:text,comment:产品描述"`
     Features    string `torm:"type:longtext,comment:产品特性"`
-
+    
     // 二进制和JSON类型
     Image    []byte                 `torm:"type:blob,comment:产品图片"`
     Settings map[string]interface{} `torm:"type:json,comment:设置信息"`
     Tags     []string               `torm:"type:json,comment:标签列表"`
-
+    
     // 索引类型
     SearchKey string `torm:"type:varchar,size:200,fulltext,comment:搜索关键词"`
     Location  string `torm:"type:varchar,size:100,spatial,comment:地理位置"`
-
+    
     // 外键和关联
     CategoryID int `torm:"type:int,references:categories.id,on_delete:cascade"`
     BrandID    int `torm:"type:int,references:brands.id,on_delete:set_null"`
-
+    
     // 自动时间戳
     CreatedAt time.Time `torm:"auto_create_time,comment:创建时间"`
     UpdatedAt time.Time `torm:"auto_update_time,comment:更新时间"`
@@ -242,7 +237,7 @@ type Product struct {
 func main() {
     // 自动创建表、索引、外键、约束
     torm.AutoMigrate(&Product{})
-
+    
     // 生成的MySQL DDL示例：
     // CREATE TABLE products (
     //   id BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '产品ID',
@@ -353,7 +348,7 @@ err := torm.Transaction(func(tx torm.TransactionInterface) error {
     if err != nil {
         return err // 自动回滚
     }
-
+    
     _, err = tx.Exec("UPDATE users SET balance = balance - ? WHERE id = ?",
                     99.99, 123)
     if err != nil {

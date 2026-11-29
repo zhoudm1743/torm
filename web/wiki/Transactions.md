@@ -2,7 +2,7 @@
 
 TORM 提供了完整的事务支持，包括自动事务管理、手动事务控制、嵌套事务等功能，确保数据的一致性和完整性。
 
-## 目录
+##  目录
 
 - [快速开始](#快速开始)
 - [闭包事务](#闭包事务)
@@ -11,7 +11,7 @@ TORM 提供了完整的事务支持，包括自动事务管理、手动事务控
 - [事务回滚](#事务回滚)
 - [最佳实践](#最佳实践)
 
-## 快速开始
+##  快速开始
 
 ### 基础事务使用
 
@@ -21,17 +21,17 @@ import "github.com/zhoudm1743/torm/db"
 // 使用闭包事务（推荐）
 err := db.Transaction(func(tx db.TransactionInterface) error {
     // 在事务中执行操作
-    _, err := tx.Exec("INSERT INTO users (name, email) VALUES (?, ?)",
+    _, err := tx.Exec("INSERT INTO users (name, email) VALUES (?, ?)", 
         "张三", "zhangsan@example.com")
     if err != nil {
         return err // 返回错误自动回滚
     }
-
+    
     _, err = tx.Exec("UPDATE accounts SET balance = balance - 100 WHERE user_id = ?", 1)
     if err != nil {
         return err // 返回错误自动回滚
     }
-
+    
     return nil // 返回 nil 自动提交
 })
 
@@ -40,7 +40,7 @@ if err != nil {
 }
 ```
 
-## 闭包事务
+##  闭包事务
 
 闭包事务是最推荐的使用方式，自动处理提交和回滚。
 
@@ -73,34 +73,34 @@ func transfer(fromUserID, toUserID int64, amount float64) error {
         if err := row.Scan(&balance); err != nil {
             return fmt.Errorf("查询余额失败: %w", err)
         }
-
+        
         if balance < amount {
             return fmt.Errorf("余额不足")
         }
-
+        
         // 2. 扣除发送方余额
-        _, err := tx.Exec("UPDATE accounts SET balance = balance - ? WHERE user_id = ?",
+        _, err := tx.Exec("UPDATE accounts SET balance = balance - ? WHERE user_id = ?", 
             amount, fromUserID)
         if err != nil {
             return fmt.Errorf("扣款失败: %w", err)
         }
-
+        
         // 3. 增加接收方余额
-        _, err = tx.Exec("UPDATE accounts SET balance = balance + ? WHERE user_id = ?",
+        _, err = tx.Exec("UPDATE accounts SET balance = balance + ? WHERE user_id = ?", 
             amount, toUserID)
         if err != nil {
             return fmt.Errorf("入账失败: %w", err)
         }
-
+        
         // 4. 记录转账日志
-        _, err = tx.Exec(`INSERT INTO transfer_logs
-            (from_user_id, to_user_id, amount, created_at)
-            VALUES (?, ?, ?, NOW())`,
+        _, err = tx.Exec(`INSERT INTO transfer_logs 
+            (from_user_id, to_user_id, amount, created_at) 
+            VALUES (?, ?, ?, NOW())`, 
             fromUserID, toUserID, amount)
         if err != nil {
             return fmt.Errorf("记录日志失败: %w", err)
         }
-
+        
         return nil // 成功，自动提交
     })
 }
@@ -112,7 +112,7 @@ func transfer(fromUserID, toUserID int64, amount float64) error {
 func batchCreateUsers(users []map[string]interface{}) error {
     return db.Transaction(func(tx db.TransactionInterface) error {
         for i, user := range users {
-            _, err := tx.Exec(`INSERT INTO users (username, email, status)
+            _, err := tx.Exec(`INSERT INTO users (username, email, status) 
                 VALUES (?, ?, ?)`,
                 user["username"], user["email"], "active")
             if err != nil {
@@ -124,7 +124,7 @@ func batchCreateUsers(users []map[string]interface{}) error {
 }
 ```
 
-## 手动事务
+##  手动事务
 
 当需要更精细的控制时，可以使用手动事务。
 
@@ -152,7 +152,7 @@ func createUserWithProfile(userData, profileData map[string]interface{}) error {
     if err != nil {
         return fmt.Errorf("开始事务失败: %w", err)
     }
-
+    
     // 确保事务被正确处理
     defer func() {
         if r := recover(); r != nil {
@@ -160,7 +160,7 @@ func createUserWithProfile(userData, profileData map[string]interface{}) error {
             panic(r) // 重新抛出 panic
         }
     }()
-
+    
     // 创建用户
     result, err := tx.Exec(`INSERT INTO users (username, email) VALUES (?, ?)`,
         userData["username"], userData["email"])
@@ -168,9 +168,9 @@ func createUserWithProfile(userData, profileData map[string]interface{}) error {
         tx.Rollback()
         return fmt.Errorf("创建用户失败: %w", err)
     }
-
+    
     userID, _ := result.LastInsertId()
-
+    
     // 创建用户档案
     _, err = tx.Exec(`INSERT INTO profiles (user_id, avatar, bio) VALUES (?, ?, ?)`,
         userID, profileData["avatar"], profileData["bio"])
@@ -178,12 +178,12 @@ func createUserWithProfile(userData, profileData map[string]interface{}) error {
         tx.Rollback()
         return fmt.Errorf("创建档案失败: %w", err)
     }
-
+    
     // 提交事务
     if err := tx.Commit(); err != nil {
         return fmt.Errorf("提交事务失败: %w", err)
     }
-
+    
     return nil
 }
 ```
@@ -196,7 +196,7 @@ func createOrder(orderData map[string]interface{}, items []map[string]interface{
     if err != nil {
         return err
     }
-
+    
     // 使用 defer 确保事务被处理
     var txErr error
     defer func() {
@@ -204,32 +204,32 @@ func createOrder(orderData map[string]interface{}, items []map[string]interface{
             tx.Rollback()
         }
     }()
-
+    
     // 创建订单
     result, txErr := tx.Exec(`INSERT INTO orders (user_id, total, status) VALUES (?, ?, ?)`,
         orderData["user_id"], orderData["total"], "pending")
     if txErr != nil {
         return txErr
     }
-
+    
     orderID, _ := result.LastInsertId()
-
+    
     // 创建订单项
     for _, item := range items {
-        _, txErr = tx.Exec(`INSERT INTO order_items (order_id, product_id, quantity, price)
+        _, txErr = tx.Exec(`INSERT INTO order_items (order_id, product_id, quantity, price) 
             VALUES (?, ?, ?, ?)`,
             orderID, item["product_id"], item["quantity"], item["price"])
         if txErr != nil {
             return txErr
         }
     }
-
+    
     // 提交
     return tx.Commit()
 }
 ```
 
-## 查询构建器事务
+##  查询构建器事务
 
 在事务中使用查询构建器。
 
@@ -239,7 +239,7 @@ func createOrder(orderData map[string]interface{}, items []map[string]interface{
 err := db.Transaction(func(tx db.TransactionInterface) error {
     // 创建事务查询构建器
     userQuery := tx.Table("users")
-
+    
     // 插入
     userID, err := userQuery.Insert(map[string]interface{}{
         "username": "newuser",
@@ -249,7 +249,7 @@ err := db.Transaction(func(tx db.TransactionInterface) error {
     if err != nil {
         return err
     }
-
+    
     // 创建档案
     profileQuery := tx.Table("profiles")
     _, err = profileQuery.Insert(map[string]interface{}{
@@ -259,7 +259,7 @@ err := db.Transaction(func(tx db.TransactionInterface) error {
     if err != nil {
         return err
     }
-
+    
     return nil
 })
 ```
@@ -274,7 +274,7 @@ err := db.Transaction(func(tx db.TransactionInterface) error {
     if err != nil {
         return err
     }
-
+    
     // 更新
     _, err = userQuery.Where("id", "=", 1).Update(map[string]interface{}{
         "login_count": user["login_count"].(int) + 1,
@@ -283,11 +283,11 @@ err := db.Transaction(func(tx db.TransactionInterface) error {
     if err != nil {
         return err
     }
-
+    
     // 条件删除
     logQuery := tx.Table("login_logs")
     _, err = logQuery.Where("created_at", "<", time.Now().AddDate(0, -1, 0)).Delete()
-
+    
     return err
 })
 ```
@@ -304,12 +304,12 @@ err := db.Transaction(func(tx db.TransactionInterface) error {
     if err != nil {
         return err // 自动回滚
     }
-
+    
     // 业务逻辑错误
     if someCondition {
         return errors.New("业务逻辑错误") // 自动回滚
     }
-
+    
     return nil // 自动提交
 })
 ```
@@ -349,15 +349,15 @@ err := db.Transaction(func(tx db.TransactionInterface) error {
             log.Printf("事务 panic: %v", r)
         }
     }()
-
+    
     // 可能 panic 的操作
     riskyOperation(tx)
-
+    
     return nil
 })
 ```
 
-## 实际应用场景
+##  实际应用场景
 
 ### 订单处理
 
@@ -370,35 +370,35 @@ func processOrder(orderID int64) error {
         if err != nil {
             return fmt.Errorf("订单不存在: %w", err)
         }
-
+        
         if order["status"] != "pending" {
             return fmt.Errorf("订单状态不正确")
         }
-
+        
         // 2. 获取订单项
         itemQuery := tx.Table("order_items")
         items, err := itemQuery.Where("order_id", "=", orderID).Get()
         if err != nil {
             return err
         }
-
+        
         // 3. 检查并扣减库存
         for _, item := range items {
             productID := item["product_id"]
             quantity := item["quantity"].(int)
-
+            
             // 检查库存
             productQuery := tx.Table("products")
             product, err := productQuery.Where("id", "=", productID).First()
             if err != nil {
                 return fmt.Errorf("商品 %v 不存在", productID)
             }
-
+            
             stock := product["stock"].(int)
             if stock < quantity {
                 return fmt.Errorf("商品 %v 库存不足", productID)
             }
-
+            
             // 扣减库存
             _, err = productQuery.Where("id", "=", productID).Update(map[string]interface{}{
                 "stock": stock - quantity,
@@ -407,7 +407,7 @@ func processOrder(orderID int64) error {
                 return err
             }
         }
-
+        
         // 4. 更新订单状态
         _, err = orderQuery.Where("id", "=", orderID).Update(map[string]interface{}{
             "status":     "confirmed",
@@ -416,7 +416,7 @@ func processOrder(orderID int64) error {
         if err != nil {
             return err
         }
-
+        
         // 5. 记录日志
         logQuery := tx.Table("order_logs")
         _, err = logQuery.Insert(map[string]interface{}{
@@ -424,7 +424,7 @@ func processOrder(orderID int64) error {
             "action":     "confirmed",
             "created_at": time.Now(),
         })
-
+        
         return err
     })
 }
@@ -435,7 +435,7 @@ func processOrder(orderID int64) error {
 ```go
 func registerUser(userData map[string]interface{}) (int64, error) {
     var userID int64
-
+    
     err := db.Transaction(func(tx db.TransactionInterface) error {
         // 1. 检查用户名是否存在
         userQuery := tx.Table("users")
@@ -443,13 +443,13 @@ func registerUser(userData map[string]interface{}) (int64, error) {
         if existing != nil {
             return fmt.Errorf("用户名已存在")
         }
-
+        
         // 2. 检查邮箱是否存在
         existing, _ = userQuery.Where("email", "=", userData["email"]).First()
         if existing != nil {
             return fmt.Errorf("邮箱已被注册")
         }
-
+        
         // 3. 创建用户
         id, err := userQuery.Insert(map[string]interface{}{
             "username":   userData["username"],
@@ -462,7 +462,7 @@ func registerUser(userData map[string]interface{}) (int64, error) {
             return err
         }
         userID = id
-
+        
         // 4. 创建用户档案
         profileQuery := tx.Table("profiles")
         _, err = profileQuery.Insert(map[string]interface{}{
@@ -473,7 +473,7 @@ func registerUser(userData map[string]interface{}) (int64, error) {
         if err != nil {
             return err
         }
-
+        
         // 5. 分配默认角色
         roleQuery := tx.Table("user_roles")
         _, err = roleQuery.Insert(map[string]interface{}{
@@ -481,15 +481,15 @@ func registerUser(userData map[string]interface{}) (int64, error) {
             "role_id":    1, // 默认角色
             "created_at": time.Now(),
         })
-
+        
         return err
     })
-
+    
     return userID, err
 }
 ```
 
-## 最佳实践
+##  最佳实践
 
 ### 1. 优先使用闭包事务
 
@@ -537,20 +537,20 @@ func createUserWithProfile(userData, profileData map[string]interface{}) error {
         if err != nil {
             return fmt.Errorf("创建用户失败: %w", err)
         }
-
+        
         err = createProfile(tx, userID, profileData)
         if err != nil {
             return fmt.Errorf("创建档案失败: %w", err)
         }
-
+        
         return nil
     })
-
+    
     if err != nil {
         log.Printf("事务执行失败: %v", err)
         return err
     }
-
+    
     return nil
 }
 ```
@@ -563,14 +563,14 @@ err := db.Transaction(func(tx db.TransactionInterface) error {
     // 总是按 ID 升序锁定账户
     ids := []int64{fromAccountID, toAccountID}
     sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-
+    
     for _, id := range ids {
         _, err := tx.Exec("SELECT * FROM accounts WHERE id = ? FOR UPDATE", id)
         if err != nil {
             return err
         }
     }
-
+    
     // 执行转账
     return performTransfer(tx, fromAccountID, toAccountID, amount)
 })
@@ -607,7 +607,7 @@ func processAllOrders(orderIDs []int64) error {
 }
 ```
 
-## 相关文档
+##  相关文档
 
 - [查询构建器](Query-Builder) - 在事务中使用查询构建器
 - [模型系统](Model-System) - 模型的事务支持

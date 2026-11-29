@@ -2,12 +2,12 @@
 
 本指南将帮助你在 5 分钟内上手 TORM。
 
-## 前置要求
+##  前置要求
 
 - Go 1.19 或更高版本
 - 支持的数据库 (MySQL, PostgreSQL, SQLite)
 
-## 安装
+##  安装
 
 ```bash
 # 创建项目
@@ -23,7 +23,7 @@ go get github.com/lib/pq                   # PostgreSQL
 go get modernc.org/sqlite                    # SQLite（纯Go，无需CGO）
 ```
 
-## 配置数据库连接
+##  配置数据库连接
 
 ### MySQL
 
@@ -64,7 +64,7 @@ err := torm.AddConnection("default", &torm.Config{
 })
 ```
 
-## 基础查询
+##  基础查询
 
 ### 查询数据
 
@@ -136,7 +136,7 @@ affected, err := torm.Table("users").
     Delete()
 ```
 
-## 使用模型
+##  使用模型
 
 ### 定义模型
 
@@ -194,27 +194,27 @@ err := user.Save()
 err := user.Delete()
 ```
 
-## 事务处理
+##  事务处理
 
 ```go
 err := torm.Transaction(func(tx torm.TransactionInterface) error {
     // 在事务中执行操作
-    _, err := tx.Exec("INSERT INTO users (name, email) VALUES (?, ?)",
+    _, err := tx.Exec("INSERT INTO users (name, email) VALUES (?, ?)", 
         "张三", "zhangsan@example.com")
     if err != nil {
         return err // 自动回滚
     }
-
+    
     _, err = tx.Exec("UPDATE accounts SET balance = balance - 100 WHERE user_id = ?", 1)
     if err != nil {
         return err // 自动回滚
     }
-
+    
     return nil // 自动提交
 })
 ```
 
-## 聚合查询
+##  聚合查询
 
 ```go
 // 计数
@@ -233,7 +233,7 @@ max, err := torm.Table("products").Max("price")
 min, err := torm.Table("products").Min("price")
 ```
 
-## 分页查询
+##  分页查询
 
 ```go
 // 分页查询
@@ -251,7 +251,7 @@ for _, user := range result.Data {
 }
 ```
 
-## 关联查询
+##  关联查询
 
 ```go
 // 定义关联
@@ -274,7 +274,7 @@ publishedPosts, err := user.Posts().
     Get()
 ```
 
-## 自动迁移
+##  自动迁移
 
 ```go
 // 定义模型
@@ -292,7 +292,7 @@ userModel.SetConnection("default")
 err := userModel.AutoMigrate(&User{})
 ```
 
-## 下一步
+##  下一步
 
 - [配置文档](Configuration) - 详细配置选项
 - [查询构建器](Query-Builder) - 高级查询技巧

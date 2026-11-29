@@ -2,7 +2,7 @@
 
 TORM 提供了完整的模型关联支持，包括 HasOne、HasMany、BelongsTo、BelongsToMany 四种关系类型，支持预加载和延迟加载。
 
-## 目录
+##  目录
 
 - [快速开始](#快速开始)
 - [关系类型](#关系类型)
@@ -13,7 +13,7 @@ TORM 提供了完整的模型关联支持，包括 HasOne、HasMany、BelongsTo�
 - [关联操作](#关联操作)
 - [最佳实践](#最佳实践)
 
-## 快速开始
+##  快速开始
 
 ### 模型定义
 
@@ -77,7 +77,7 @@ func (p *Profile) GetTableName() string {
 }
 ```
 
-## 关系类型
+##  关系类型
 
 ### 1. HasOne (一对一)
 
@@ -176,7 +176,7 @@ if err == nil {
 }
 ```
 
-## 定义关联
+##  定义关联
 
 ### HasOne 关联
 
@@ -253,7 +253,7 @@ func (u *User) Roles() *model.BelongsToMany {
 // );
 ```
 
-## 查询关联
+##  查询关联
 
 ### 基础查询
 
@@ -321,7 +321,7 @@ maxSalary, err := dept.Users().Max("salary")
 minAge, err := dept.Users().Min("age")
 ```
 
-## 预加载
+##  预加载
 
 预加载可以解决 N+1 查询问题，一次性加载所有关联数据。
 
@@ -370,7 +370,7 @@ results, err := user.With("Department.Company").Get()
 results, err := user.With("Posts.Comments.User").Get()
 ```
 
-## 延迟加载
+##  延迟加载
 
 延迟加载在需要时才加载关联数据。
 
@@ -423,7 +423,7 @@ if user.HasRelationLoaded("Department") {
 }
 ```
 
-## 关联操作
+##  关联操作
 
 ### 设置关联数据
 
@@ -482,7 +482,7 @@ dept.Find(1)
 affected, err := dept.Users().Delete()
 ```
 
-## 完整示例
+##  完整示例
 
 ### 用户-部门-角色系统
 
@@ -543,20 +543,20 @@ func main() {
         Username: "root",
         Password: "password",
     })
-
+    
     // 查询用户及其部门
     user := model.NewModel(&User{})
     user.SetConnection("default")
     user.Find(1)
-
+    
     // 获取用户所属部门
     dept, err := user.Department().First()
     if err == nil && dept != nil {
-        fmt.Printf("用户 %v 属于部门: %v\n",
-            user.GetAttribute("username"),
+        fmt.Printf("用户 %v 属于部门: %v\n", 
+            user.GetAttribute("username"), 
             dept["name"])
     }
-
+    
     // 获取用户的所有角色
     roles, err := user.Roles().Get()
     if err == nil {
@@ -565,11 +565,11 @@ func main() {
             fmt.Printf("  - %v\n", role["name"])
         }
     }
-
+    
     // 查询部门及其用户（预加载）
     deptModel := model.NewModel(&Department{})
     deptModel.SetConnection("default")
-
+    
     depts, err := deptModel.With("Users").Get()
     if err == nil {
         for _, d := range depts {
@@ -584,7 +584,7 @@ func main() {
 }
 ```
 
-## 最佳实践
+##  最佳实践
 
 ### 1. 避免 N+1 查询
 
@@ -677,14 +677,14 @@ if dept == nil {
 }
 ```
 
-## 相关文档
+##  相关文档
 
 - [模型系统](Model-System) - 模型基础功能
 - [查询构建器](Query-Builder) - 高级查询
 - [事务处理](Transactions) - 关联操作的事务支持
 - [缓存系统](Caching) - 关联数据缓存
 
-## BelongsToMany 参数顺序 (v1.4.0+)
+##  BelongsToMany 参数顺序 (v1.4.0+)
 
 `BelongsToMany` 的 pivot 参数遵循 Laravel 惯例：**父模型在中间表的外键列在前，关联模型的列在后**：
 

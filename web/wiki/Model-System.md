@@ -16,7 +16,7 @@ TORM 的模型系统提供了强大的 ORM 功能，基于 `BaseModel` 实现数
 - [序列化](#序列化)
 - [最佳实践](#最佳实践)
 
-## 快速开始
+##  快速开始
 
 ### 基础模型定义
 
@@ -31,7 +31,7 @@ import (
 // User 用户模型
 type User struct {
     model.BaseModel
-
+    
     ID        int       `json:"id" torm:"primary_key,auto_increment"`
     Username  string    `json:"username" torm:"type:varchar,size:50,unique,index"`
     Email     string    `json:"email" torm:"type:varchar,size:100,unique"`
@@ -57,10 +57,10 @@ func main() {
     // 创建模型实例
     user := model.NewModel(&User{})
     user.SetConnection("default")
-
+    
     // 自动迁移
     user.AutoMigrate(&User{})
-
+    
     // 创建记录
     newUser := model.NewModel("users")
     newUser.SetPrimaryKey("id").SetConnection("default")
@@ -70,17 +70,17 @@ func main() {
         "age":      25,
     })
     newUser.Save()
-
+    
     // 查询记录
     foundUser := model.NewModel("users")
     foundUser.SetConnection("default")
     foundUser.Find(1)
-
+    
     fmt.Println(foundUser.GetAttribute("username"))
 }
 ```
 
-## 模型定义
+##  模型定义
 
 ### NewModel 创建方式
 
@@ -155,7 +155,7 @@ ToJSON() (string, error)
 FromJSON(jsonStr string) error
 ```
 
-## 模型配置
+##  模型配置
 
 ### ModelConfig 配置结构
 
@@ -206,7 +206,7 @@ user := model.NewModel("users").
     SetDeletedAtField("deleted_at")
 ```
 
-## CRUD 操作
+##  CRUD 操作
 
 ### 创建记录
 
@@ -299,7 +299,7 @@ query, _ := user.Where("id", "=", 1)
 affected, err := query.Delete()
 ```
 
-## 属性管理
+##  属性管理
 
 ### 设置和获取属性
 
@@ -366,12 +366,12 @@ originalAge := user.GetOriginal("age")
 
 // 修改后对比
 user.SetAttribute("age", 30)
-fmt.Printf("原始年龄: %v, 当前年龄: %v\n",
-    user.GetOriginal("age"),
+fmt.Printf("原始年龄: %v, 当前年龄: %v\n", 
+    user.GetOriginal("age"), 
     user.GetAttribute("age"))
 ```
 
-## 查询方法
+##  查询方法
 
 ### 基础查询
 
@@ -460,7 +460,7 @@ query = query.GroupBy("status").Having("count", ">", 10)
 count, _ := user.Count()
 ```
 
-## 软删除
+##  软删除
 
 ### 启用软删除
 
@@ -571,7 +571,7 @@ user.Save()
 // updated_at = NOW()
 ```
 
-## 事件钩子
+##  事件钩子
 
 ### 可用钩子
 
@@ -669,7 +669,7 @@ func (u *User) BeforeDelete() error {
 }
 ```
 
-## 序列化
+##  序列化
 
 ### 转换为 Map
 
@@ -703,7 +703,7 @@ newUser.SetPrimaryKey("id").SetConnection("default")
 err = newUser.FromJSON(jsonStr)
 ```
 
-## 最佳实践
+##  最佳实践
 
 ### 1. 模型定义规范
 
@@ -711,21 +711,21 @@ err = newUser.FromJSON(jsonStr)
 //  推荐：完整的模型定义
 type User struct {
     model.BaseModel
-
+    
     // 主键
     ID int64 `json:"id" torm:"primary_key,auto_increment"`
-
+    
     // 业务字段（带约束）
     Username string `json:"username" torm:"type:varchar,size:50,unique,index"`
     Email    string `json:"email" torm:"type:varchar,size:100,unique"`
     Password string `json:"-" torm:"type:varchar,size:255"` // json:"-" 隐藏敏感字段
-
+    
     // 状态字段（带默认值）
     Status   string `json:"status" torm:"type:varchar,size:20,default:active,index"`
-
+    
     // 外键
     DeptID int64 `json:"dept_id" torm:"type:bigint,references:departments.id"`
-
+    
     // 时间戳
     CreatedAt time.Time `json:"created_at" torm:"auto_create_time"`
     UpdatedAt time.Time `json:"updated_at" torm:"auto_update_time"`
@@ -745,25 +745,25 @@ func createUser(data map[string]interface{}) error {
     user := model.NewModel("users")
     user.SetPrimaryKey("id").SetConnection("default")
     user.Fill(data)
-
+    
     if err := user.Save(); err != nil {
         if strings.Contains(err.Error(), "Duplicate entry") {
             return fmt.Errorf("用户已存在")
         }
         return fmt.Errorf("创建用户失败: %w", err)
     }
-
+    
     return nil
 }
 
 func findUser(id int64) (*model.BaseModel, error) {
     user := model.NewModel("users")
     user.SetPrimaryKey("id").SetConnection("default")
-
+    
     if err := user.Find(id); err != nil {
         return nil, fmt.Errorf("用户不存在: %w", err)
     }
-
+    
     return user, nil
 }
 ```
@@ -797,7 +797,7 @@ err := db.Transaction(func(tx db.TransactionInterface) error {
     if err := user.Save(); err != nil {
         return err
     }
-
+    
     // 创建用户档案
     profile := model.NewModel("profiles")
     profile.SetPrimaryKey("id").SetConnection("default")
@@ -808,12 +808,12 @@ err := db.Transaction(func(tx db.TransactionInterface) error {
     if err := profile.Save(); err != nil {
         return err
     }
-
+    
     return nil
 }, "default")
 ```
 
-## 相关文档
+##  相关文档
 
 - [TORM 标签系统](Migrations#torm标签完整指南) - 完整的标签参考
 - [关联关系](Relationships) - 模型关联

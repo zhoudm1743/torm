@@ -2,7 +2,7 @@
 
 TORM 提供灵活的配置选项，支持多种数据库和连接参数。
 
-## 配置结构
+##  配置结构
 
 ```go
 type Config struct {
@@ -40,7 +40,7 @@ type Config struct {
 }
 ```
 
-## 数据库配置
+##  数据库配置
 
 ### MySQL
 
@@ -53,13 +53,13 @@ config := &torm.Config{
     Username: "root",
     Password: "password",
     Charset:  "utf8mb4",
-
+    
     // 连接池
     MaxOpenConns:    100,
     MaxIdleConns:    10,
     ConnMaxLifetime: time.Hour,
     ConnMaxIdleTime: time.Minute * 30,
-
+    
     // MySQL 特定选项
     Options: map[string]string{
         "parseTime":            "true",
@@ -85,12 +85,12 @@ config := &torm.Config{
     Username: "postgres",
     Password: "password",
     SSLMode:  "disable",
-
+    
     // 连接池
     MaxOpenConns:    100,
     MaxIdleConns:    10,
     ConnMaxLifetime: time.Hour,
-
+    
     // PostgreSQL 特定选项
     Options: map[string]string{
         "connect_timeout":   "30",
@@ -109,11 +109,11 @@ torm.AddConnection("default", config)
 config := &torm.Config{
     Driver:   "sqlite",
     Database: "./data/app.db",
-
+    
     // SQLite 建议单连接
     MaxOpenConns: 1,
     MaxIdleConns: 1,
-
+    
     // SQLite 特定选项
     Options: map[string]string{
         "cache":        "shared",
@@ -127,7 +127,7 @@ config := &torm.Config{
 torm.AddConnection("default", config)
 ```
 
-## 连接池配置
+##  连接池配置
 
 ### 高并发 Web 应用
 
@@ -165,7 +165,7 @@ config := &torm.Config{
 }
 ```
 
-## 读写分离
+##  读写分离
 
 ```go
 config := &torm.Config{
@@ -175,7 +175,7 @@ config := &torm.Config{
     Database: "myapp",
     Username: "root",
     Password: "password",
-
+    
     // 读写分离配置
     WriteHosts: []string{"master.example.com"},
     ReadHosts:  []string{
@@ -197,7 +197,7 @@ masterConn, _ := torm.UseMasterDB()
 // 使用 masterConn 执行查询
 ```
 
-## SSL/TLS 配置
+##  SSL/TLS 配置
 
 ### MySQL SSL
 
@@ -206,7 +206,7 @@ config := &torm.Config{
     Driver:   "mysql",
     Host:     "secure-mysql.example.com",
     // ... 其他配置
-
+    
     Options: map[string]string{
         "tls":        "custom",
         "tls-ca":     "/path/to/ca.pem",
@@ -230,7 +230,7 @@ config := &torm.Config{
 }
 ```
 
-## 多连接管理
+##  多连接管理
 
 ```go
 // 添加多个连接
@@ -246,7 +246,7 @@ posts, _ := torm.Table("posts", "postgres").Get()
 conn, _ := torm.DB("mysql")
 ```
 
-## 连接统计
+##  连接统计
 
 ```go
 // 获取连接统计信息
@@ -263,7 +263,7 @@ healthy, total := torm.GetHealthyConnections()
 fmt.Printf("健康连接: %d/%d\n", healthy, total)
 ```
 
-## 连接池管理
+##  连接池管理
 
 ```go
 // 设置连接池配置
@@ -281,7 +281,7 @@ err := torm.WarmUpConnections()
 err := torm.CloseAllConnections()
 ```
 
-## 日志配置
+##  日志配置
 
 ```go
 // 启用 SQL 日志
@@ -295,7 +295,7 @@ customLogger := torm.NewLogger(torm.INFO)
 torm.SetLogger(customLogger)
 ```
 
-## 环境变量配置
+##  环境变量配置
 
 ```go
 import "os"
@@ -319,7 +319,7 @@ func getEnvInt(key string, defaultValue int) int {
 }
 ```
 
-## 配置验证
+##  配置验证
 
 ```go
 config := &torm.Config{
@@ -340,7 +340,7 @@ if err := config.ValidateWithContext(); err != nil {
 }
 ```
 
-## 最佳实践
+##  最佳实践
 
 ### 1. 分环境配置
 
@@ -394,7 +394,7 @@ config := &torm.Config{
     MaxOpenConns:    100,
     MaxIdleConns:    25,
     ConnMaxLifetime: time.Hour,
-
+    
     // 批处理: 低并发，长连接
     // MaxOpenConns:    20,
     // MaxIdleConns:    5,

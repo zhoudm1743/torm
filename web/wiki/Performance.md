@@ -2,7 +2,7 @@
 
 本文档提供 TORM 的性能优化指南，包括查询优化、缓存策略和连接池配置。
 
-## 查询优化
+##  查询优化
 
 ### 避免 N+1 查询
 
@@ -45,7 +45,7 @@ users, _ := torm.Table("users").
     Get()
 ```
 
-## 缓存策略
+##  缓存策略
 
 ### 查询结果缓存
 
@@ -66,7 +66,7 @@ users, _ := torm.Table("users").
 torm.ClearCacheByTags("users")
 ```
 
-## 连接池优化
+##  连接池优化
 
 ### 连接池配置
 
@@ -77,7 +77,7 @@ config := &torm.Config{
     Database: "myapp",
     Username: "root",
     Password: "password",
-
+    
     // 连接池配置
     MaxOpenConns:    100,              // 最大打开连接数
     MaxIdleConns:    10,               // 最大空闲连接数
@@ -86,7 +86,7 @@ config := &torm.Config{
 }
 ```
 
-## 批量操作
+##  批量操作
 
 ### 批量插入
 
@@ -111,7 +111,7 @@ err := torm.Table("users").Chunk(1000, func(users []map[string]interface{}) bool
 })
 ```
 
-## 分页优化
+##  分页优化
 
 ### 游标分页（大数据量推荐）
 
@@ -127,7 +127,7 @@ users, _ := torm.Table("users").
 // users, _ := torm.Table("users").Offset(10000).Limit(100).Get()
 ```
 
-## 性能监控
+##  性能监控
 
 ### 启用查询日志
 
@@ -141,7 +141,7 @@ sql, args := query.ToSQL()
 fmt.Printf("SQL: %s, Args: %v\n", sql, args)
 ```
 
-## 最佳实践
+##  最佳实践
 
 1. **选择性查询**: 只查询需要的字段
 2. **使用索引**: 在 WHERE 条件字段上创建索引
@@ -150,7 +150,7 @@ fmt.Printf("SQL: %s, Args: %v\n", sql, args)
 5. **合理缓存**: 缓存不常变化的数据
 6. **连接池**: 根据负载调整连接池参数
 
-## 相关文档
+##  相关文档
 
 - [查询构建器](Query-Builder) - 查询优化技巧
 - [缓存系统](Caching) - 缓存策略
