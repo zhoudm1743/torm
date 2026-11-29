@@ -28,6 +28,26 @@
 
 Fastify→Gin、Prisma→torm、@fastify/jwt→golang-jwt、zod→validator、marked+DOMPurify→goldmark+bluemonday、eta/ejs→html/template。
 
+### 后端架构（MVC）
+
+经典 MVC 分层：**Model**（torm 模型，只做数据与关联）、**View**（html/template 模板）、**Controller**（Gin 处理器，解析请求/校验/组装响应）；Controller 与 Model 之间隔一层 Service 承载业务逻辑（认证、Markdown 渲染、点赞 toggle 等），中间件独立成包。
+
+```
+torm-community/
+├── cmd/server/main.go      # 入口：加载配置 → 初始化 torm → AutoMigrate+种子 → 启动 Gin
+├── internal/
+│   ├── config/             # .env 配置加载
+│   ├── models/             # M：User/Category/Post/Comment/Like（torm 模型 + 关联）
+│   ├── views/              # V：html/template 模板与静态资源（复用主站 main.css）
+│   ├── controllers/        # C：auth/post/comment/like/admin 处理器
+│   ├── services/           # 业务逻辑层（Controller 不直接碰 Model）
+│   ├── middleware/         # JWT 鉴权、限流、CORS、错误格式统一
+│   └── routes/             # 路由注册（API + 页面）
+├── .env                    # 凭据（600，不进 git）
+├── Dockerfile              # 多阶段构建
+└── docker-compose.yml
+```
+
 ## 3. 数据模型（torm 模型要点）
 
 ```go
