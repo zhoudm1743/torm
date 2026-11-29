@@ -7,18 +7,18 @@
 
 TORM 是一个高性能 Go ORM 框架，对 database/sql 进行深度封装，提供流畅的链式查询、完整的模型系统、关联关系、事务支持、查询缓存和数据库迁移功能。
 
-如果您觉得 TORM 有帮助，请帮忙给个 star ⭐
+如果您觉得 TORM 有帮助，请帮忙给个 star
 
-## 🌐 官方网站
+##  官方网站
 
 **官网地址**: [torm.site](http://torm.site)
 
-- 📚 [完整文档](http://torm.site/docs.html)
-- 🚀 [快速开始](http://torm.site/docs.html?doc=quick-start)
-- 💡 [示例代码](http://torm.site/docs.html?doc=examples)
-- ⚙️ [配置指南](http://torm.site/docs.html?doc=configuration)
+-  [完整文档](http://torm.site/docs.html)
+-  [快速开始](http://torm.site/docs.html?doc=quick-start)
+-  [示例代码](http://torm.site/docs.html?doc=examples)
+-  [配置指南](http://torm.site/docs.html?doc=configuration)
 
-## ✨ 主要特性
+##  主要特性
 
 - **多数据库支持**: MySQL、PostgreSQL、SQLite、SQL Server 完整支持
 - **链式查询构建器**: 流畅的 API，支持参数化查询和数组参数
@@ -31,7 +31,7 @@ TORM 是一个高性能 Go ORM 框架，对 database/sql 进行深度封装，�
 - **连接池管理**: 高效的连接复用和自动回收
 - **跨数据库兼容**: 自动适配不同数据库的 SQL 语法和占位符
 
-## 🚀 快速开始
+##  快速开始
 
 ### 安装
 
@@ -101,7 +101,7 @@ func main() {
 }
 ```
 
-## 📖 核心功能
+##  核心功能
 
 ### 查询构建器
 
@@ -204,29 +204,29 @@ users, _ := torm.Table("users").Get()
 torm.Table("users").Insert(data)
 ```
 
-## 🏷️ TORM 标签
+##  TORM 标签
 
 ```go
 type Product struct {
     torm.BaseModel
-    
+
     // 主键和自增
     ID int64 `torm:"primary_key,auto_increment,comment:产品ID"`
-    
+
     // 字符串类型
     Name string `torm:"type:varchar,size:200,comment:产品名称"`
     SKU  string `torm:"type:varchar,size:50,unique,comment:产品编码"`
-    
+
     // 数值精度
     Price float64 `torm:"type:decimal,precision:10,scale:2,comment:价格"`
     Stock int     `torm:"type:int,unsigned,default:0,comment:库存"`
-    
+
     // 索引
     Category string `torm:"type:varchar,size:50,index,comment:分类"`
-    
+
     // 外键
     BrandID int `torm:"type:int,references:brands.id,on_delete:cascade"`
-    
+
     // 时间戳（秒级，time.Time/string/int64 均可）
     CreatedAt time.Time `torm:"auto_create_time"`
     UpdatedAt time.Time `torm:"auto_update_time"`
@@ -243,7 +243,7 @@ type Product struct {
 // 自定义格式: :format=Go时间布局（布局中不能含逗号）
 ```
 
-## 🧪 测试
+##  测试
 
 ```bash
 # 运行所有测试
@@ -257,7 +257,7 @@ go test ./model/...
 go test -cover ./...
 ```
 
-## 📚 文档
+##  文档
 
 - [快速开始](http://torm.site/docs.html?doc=quick-start)
 - [配置指南](http://torm.site/docs.html?doc=configuration)
@@ -269,7 +269,7 @@ go test -cover ./...
 - [缓存系统](http://torm.site/docs.html?doc=caching)
 - [示例代码](http://torm.site/docs.html?doc=examples)
 
-## 🤝 贡献
+##  贡献
 
 欢迎提交 Issue 和 Pull Request！
 
@@ -279,11 +279,11 @@ go test -cover ./...
 4. 推送到分支 (`git push origin feature/amazing-feature`)
 5. 创建 Pull Request
 
-## 📄 许可证
+##  许可证
 
 Apache 2.0 License
 
-## 🔗 相关链接
+##  相关链接
 
 - [GitHub](https://github.com/zhoudm1743/torm)
 - [官方文档](http://torm.site)
