@@ -3,7 +3,7 @@
 [![Go Version](https://img.shields.io/badge/Go-%3E%3D1.19-blue.svg)](https://golang.org/)
 [![License](https://img.shields.io/badge/License-Apache2.0-green.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-torm.site-brightgreen.svg)](http://torm.site)
-[![Version](https://img.shields.io/badge/version-1.4.0-orange.svg)](https://github.com/zhoudm1743/torm/releases)
+[![Version](https://img.shields.io/badge/version-1.4.1-orange.svg)](https://github.com/zhoudm1743/torm/releases)
 
 TORM 是一个高性能 Go ORM 框架，对 database/sql 进行深度封装，提供流畅的链式查询、完整的模型系统、关联关系、事务支持、查询缓存和数据库迁移功能。
 
