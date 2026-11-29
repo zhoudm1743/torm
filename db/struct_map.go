@@ -1,10 +1,22 @@
 package db
 
 import (
+	"database/sql"
+	"database/sql/driver"
 	"fmt"
 	"reflect"
 	"strings"
 	"time"
+)
+
+// ScanMode 扫描模式：严格模式对未映射列/类型转换失败报错，宽松模式静默跳过
+type ScanMode int
+
+const (
+	// ScanLenient 宽松模式（默认）：未映射列忽略、类型转换失败保留零值
+	ScanLenient ScanMode = iota
+	// ScanStrict 严格模式：未映射列或类型转换失败返回错误
+	ScanStrict
 )
 
 // structMapper 结构体与数据库行/列的反射映射
@@ -89,37 +101,78 @@ func isAutoIncrementField(field reflect.StructField) bool {
 	return false
 }
 
-// mapRowToStruct 把查询结果行填充到结构体指针（GetMany/First 用）
-func mapRowToStruct(row map[string]interface{}, dest interface{}) error {
+// mapRowToStruct 把查询结果行填充到结构体指针（GetMany/First 用）。
+// 支持指针字段（自动分配）与 sql.Scanner 自定义类型；mode 控制严格/宽松。
+func mapRowToStruct(row map[string]interface{}, dest interface{}, mode ScanMode) error {
 	v := reflect.ValueOf(dest)
 	if v.Kind() != reflect.Ptr || v.Elem().Kind() != reflect.Struct {
 		return NewError(ErrCodeInvalidParameter, "dest 必须是结构体指针")
 	}
 	v = v.Elem()
 	t := v.Type()
+
+	mapped := make(map[string]bool, len(row))
+	var strictErrs []string
+
 	for i := 0; i < v.NumField(); i++ {
 		col := structFieldColumn(t.Field(i))
 		if col == "" {
 			continue
 		}
 		val, ok := row[col]
-		if !ok || val == nil {
+		if !ok {
 			continue
 		}
-		setFieldValue(v.Field(i), val)
+		mapped[col] = true
+		if val == nil {
+			// 显式 NULL：指针字段保持 nil，值字段保持零值
+			continue
+		}
+		if err := setFieldValue(v.Field(i), val); err != nil && mode == ScanStrict {
+			strictErrs = append(strictErrs, fmt.Sprintf("列 %s: %v", col, err))
+		}
+	}
+
+	if mode == ScanStrict {
+		for col := range row {
+			if !mapped[col] {
+				strictErrs = append(strictErrs, fmt.Sprintf("列 %s 无对应结构体字段", col))
+			}
+		}
+		if len(strictErrs) > 0 {
+			return NewErrorf(ErrCodeInvalidParameter, "严格扫描失败: %s", strings.Join(strictErrs, "; "))
+		}
 	}
 	return nil
 }
 
-// setFieldValue 带宽松类型转换的字段赋值
-func setFieldValue(field reflect.Value, val interface{}) {
+// setFieldValue 带宽松类型转换的字段赋值，返回转换失败原因（供严格模式收集）。
+// 处理顺序：sql.Scanner 自定义类型 > 指针字段（分配+递归） > 内建类型转换
+func setFieldValue(field reflect.Value, val interface{}) error {
 	if !field.CanSet() {
-		return
+		return nil
 	}
+
+	// sql.Scanner 自定义类型（如 DeletedAt/JSONField）：交给类型的 Scan 实现
+	if field.CanAddr() {
+		if scanner, ok := field.Addr().Interface().(sql.Scanner); ok {
+			return scanner.Scan(val)
+		}
+	}
+	// 指针字段：分配底层值后递归
+	if field.Kind() == reflect.Ptr {
+		elem := reflect.New(field.Type().Elem())
+		if err := setFieldValue(elem.Elem(), val); err != nil {
+			return err
+		}
+		field.Set(elem)
+		return nil
+	}
+
 	switch field.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		if field.Type() == reflect.TypeOf(time.Duration(0)) {
-			return
+			return nil
 		}
 		switch n := val.(type) {
 		case int64:
@@ -130,9 +183,12 @@ func setFieldValue(field reflect.Value, val interface{}) {
 			field.SetInt(int64(n))
 		case []byte:
 			var x int64
-			if _, err := fmt.Sscanf(string(n), "%d", &x); err == nil {
-				field.SetInt(x)
+			if _, err := fmt.Sscanf(string(n), "%d", &x); err != nil {
+				return fmt.Errorf("无法把 %q 转为整数", string(n))
 			}
+			field.SetInt(x)
+		default:
+			return fmt.Errorf("无法把 %T 转为整数", val)
 		}
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		switch n := val.(type) {
@@ -140,6 +196,8 @@ func setFieldValue(field reflect.Value, val interface{}) {
 			field.SetUint(uint64(n))
 		case float64:
 			field.SetUint(uint64(n))
+		default:
+			return fmt.Errorf("无法把 %T 转为无符号整数", val)
 		}
 	case reflect.Float32, reflect.Float64:
 		switch n := val.(type) {
@@ -149,9 +207,12 @@ func setFieldValue(field reflect.Value, val interface{}) {
 			field.SetFloat(float64(n))
 		case []byte:
 			var x float64
-			if _, err := fmt.Sscanf(string(n), "%g", &x); err == nil {
-				field.SetFloat(x)
+			if _, err := fmt.Sscanf(string(n), "%g", &x); err != nil {
+				return fmt.Errorf("无法把 %q 转为浮点", string(n))
 			}
+			field.SetFloat(x)
+		default:
+			return fmt.Errorf("无法把 %T 转为浮点", val)
 		}
 	case reflect.String:
 		switch s := val.(type) {
@@ -161,6 +222,8 @@ func setFieldValue(field reflect.Value, val interface{}) {
 			field.SetString(string(s))
 		case time.Time:
 			field.SetString(s.Format("2006-01-02 15:04:05"))
+		default:
+			return fmt.Errorf("无法把 %T 转为字符串", val)
 		}
 	case reflect.Bool:
 		switch b := val.(type) {
@@ -170,6 +233,8 @@ func setFieldValue(field reflect.Value, val interface{}) {
 			field.SetBool(b != 0)
 		case []byte:
 			field.SetBool(string(b) == "1" || strings.EqualFold(string(b), "true"))
+		default:
+			return fmt.Errorf("无法把 %T 转为布尔", val)
 		}
 	case reflect.Struct:
 		if field.Type() == reflect.TypeOf(time.Time{}) {
@@ -177,9 +242,13 @@ func setFieldValue(field reflect.Value, val interface{}) {
 			case time.Time:
 				field.Set(reflect.ValueOf(tt))
 			case string:
-				if ts, err := time.Parse("2006-01-02 15:04:05", tt); err == nil {
-					field.Set(reflect.ValueOf(ts))
+				ts, err := time.Parse("2006-01-02 15:04:05", tt)
+				if err != nil {
+					return fmt.Errorf("无法解析时间 %q", tt)
 				}
+				field.Set(reflect.ValueOf(ts))
+			default:
+				return fmt.Errorf("无法把 %T 转为 time.Time", val)
 			}
 		}
 	case reflect.Slice:
@@ -187,7 +256,12 @@ func setFieldValue(field reflect.Value, val interface{}) {
 			field.SetBytes(b)
 		}
 	}
+	return nil
 }
+
+// driver.Valuer 类型（自定义出参）由 database/sql 在执行层自动处理，
+// InsertMany 的 structToMap 直接透传字段值即可，无需额外逻辑。
+var _ = driver.Valuer(nil)
 
 // sliceElementType 解析切片的元素类型（InsertMany/GetMany 入参校验）
 func sliceElementType(src interface{}) (reflect.Type, error) {

@@ -3,6 +3,7 @@ package db
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 type genUser struct {
@@ -122,4 +123,111 @@ func manager2Default(conn Connection) error {
 	defer m.mu.Unlock()
 	m.connections["default"] = conn
 	return nil
+}
+
+// upperString 测试用 sql.Scanner 自定义类型（大写字符串）
+type upperString string
+
+func (u *upperString) Scan(value interface{}) error {
+	if value == nil {
+		*u = ""
+		return nil
+	}
+	switch s := value.(type) {
+	case string:
+		*u = upperString(strings.ToUpper(s))
+	case []byte:
+		*u = upperString(strings.ToUpper(string(s)))
+	}
+	return nil
+}
+
+type ptrUser struct {
+	ID      int64      `json:"id" torm:"primary_key,auto_increment,column:id"`
+	Name    *string    `json:"name"`
+	Age     *int       `json:"age"`
+	Created *time.Time `json:"created"`
+	Alias   upperString `json:"alias"`
+}
+
+func TestPointerAndScannerFields(t *testing.T) {
+	setupGenTable2(t)
+
+	name := "PtrUser"
+	age := 30
+	uid, err := Table("ptr_users").InsertMany([]ptrUser{{Name: &name, Age: &age, Alias: "abc"}})
+	if err != nil || uid != 1 {
+		t.Fatalf("InsertMany: n=%d err=%v", uid, err)
+	}
+
+	var got ptrUser
+	if _, err := Table("ptr_users").Where("id", "=", 1).First(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Name == nil || *got.Name != "PtrUser" {
+		t.Errorf("指针字段回填失败: %+v", got.Name)
+	}
+	if got.Age == nil || *got.Age != 30 {
+		t.Errorf("*int 回填失败: %+v", got.Age)
+	}
+	if string(got.Alias) != "ABC" {
+		t.Errorf("sql.Scanner 类型未生效: %q", got.Alias)
+	}
+
+	// NULL → 指针保持 nil
+	Table("ptr_users").Insert(map[string]interface{}{"name": nil, "age": nil})
+	var got2 ptrUser
+	Table("ptr_users").Where("id", "=", 2).First(&got2)
+	if got2.Name != nil || got2.Age != nil {
+		t.Errorf("NULL 应保 nil: %+v", got2)
+	}
+}
+
+func setupGenTable2(t *testing.T) {
+	t.Helper()
+	setupGenTable(t)
+	if _, err := RawExec(`CREATE TABLE IF NOT EXISTS ptr_users (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT, age INTEGER, created DATETIME, alias TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	Table("ptr_users").Delete()
+}
+
+func TestScanModes(t *testing.T) {
+	setupGenTable2(t)
+	Table("ptr_users").Insert(map[string]interface{}{"name": "x", "age": 33})
+
+	// 宽松：多余列（created/alias 无值）与未映射不报
+	var u ptrUser
+	if _, err := Table("ptr_users").WithScanMode(ScanLenient).Where("id", "=", 1).First(&u); err != nil {
+		t.Errorf("宽松模式应忽略未映射列: %v", err)
+	}
+
+	// 严格：未映射列报错（row 含 created/alias 但... 实际行里这些列存在，结构体也有对应字段，改为制造真正未映射列）
+	type slim struct {
+		ID int64 `json:"id" torm:"column:id"`
+	}
+	var s slim
+	_, err := Table("ptr_users").WithScanMode(ScanStrict).Where("id", "=", 1).First(&s)
+	if err == nil || !strings.Contains(err.Error(), "无对应结构体字段") {
+		t.Errorf("严格模式应报未映射列: %v", err)
+	}
+
+	// 严格：类型转换失败报错（age 是整数，塞进 *string 字段）
+	type bad struct {
+		ID  int64  `json:"id" torm:"column:id"`
+		Age string `json:"age" torm:"column:age"`
+	}
+	var b bad
+	_, err = Table("ptr_users").WithScanMode(ScanStrict).Where("id", "=", 1).First(&b)
+	if err == nil {
+		t.Errorf("严格模式应报类型转换失败")
+	}
+
+	// 宽松：同一场景静默
+	var b2 bad
+	if _, err := Table("ptr_users").WithScanMode(ScanLenient).Where("id", "=", 1).First(&b2); err != nil {
+		t.Errorf("宽松模式不应报错: %v", err)
+	}
 }

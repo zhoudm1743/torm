@@ -82,6 +82,9 @@ type QueryBuilder struct {
 	// forceQuestion 强制 ? 占位符风格（子查询以中性风格构建后由外层重编号）
 	forceQuestion bool
 
+	// scanMode 结构体扫描模式（严格/宽松）
+	scanMode ScanMode
+
 	// 上下文
 	ctx        context.Context
 	baseCtx    context.Context    // 基础上下文，用于派生超时/截止上下文
@@ -150,6 +153,7 @@ func (qb *QueryBuilder) resetQueryBuilder() {
 	qb.havingConditions = qb.havingConditions[:0]
 	qb.timeFields = qb.timeFields[:0]
 	qb.unions = nil
+	qb.scanMode = ScanLenient
 
 	// 重置缓存相关字段
 	qb.cacheEnabled = false
@@ -1035,7 +1039,7 @@ func (qb *QueryBuilder) First(dest ...interface{}) (map[string]interface{}, erro
 
 	// 传入结构体指针时回填字段（泛型友好的类型化读取）
 	if len(dest) == 1 && dest[0] != nil {
-		if err := mapRowToStruct(results[0], dest[0]); err != nil {
+		if err := mapRowToStruct(results[0], dest[0], qb.scanMode); err != nil {
 			return nil, err
 		}
 	}
@@ -1067,7 +1071,7 @@ func (qb *QueryBuilder) GetMany(dest interface{}) error {
 	result := reflect.MakeSlice(sliceVal.Type(), 0, len(rows))
 	for _, row := range rows {
 		item := reflect.New(baseType)
-		if err := mapRowToStruct(row, item.Interface()); err != nil {
+		if err := mapRowToStruct(row, item.Interface(), qb.scanMode); err != nil {
 			return err
 		}
 		if ptrElem {
@@ -1149,6 +1153,13 @@ func (qb *QueryBuilder) HavingExpr(e Expr) *QueryBuilder {
 	}
 	fragment, values := e.build()
 	qb.havingConditions = append(qb.havingConditions, WhereCondition{Raw: fragment, Values: values, Logic: "AND"})
+	return qb
+}
+
+// WithScanMode 设置结构体扫描模式（默认宽松）：
+// 严格模式下未映射列或类型转换失败会报错，宽松模式静默跳过
+func (qb *QueryBuilder) WithScanMode(mode ScanMode) *QueryBuilder {
+	qb.scanMode = mode
 	return qb
 }
 
@@ -3425,6 +3436,7 @@ func (qb *QueryBuilder) Clone() *QueryBuilder {
 		timeManager:      qb.timeManager,
 		timeFields:       make([]TimeFieldInfo, len(qb.timeFields)),
 		unions:           append([]unionEntry(nil), qb.unions...),
+		scanMode:         qb.scanMode,
 	}
 
 	// 复制切片内容
