@@ -155,13 +155,17 @@ func Like(col string, pattern string) Expr { return &exprLeaf{col, "LIKE", patte
 func In(col string, values ...interface{}) Expr { return &exprIn{col: col, values: values} }
 
 // NotIn NOT IN
-func NotIn(col string, values ...interface{}) Expr { return &exprIn{col: col, values: values, not: true} }
+func NotIn(col string, values ...interface{}) Expr {
+	return &exprIn{col: col, values: values, not: true}
+}
 
 // Between 范围
 func Between(col string, lo, hi interface{}) Expr { return &exprBetween{col: col, lo: lo, hi: hi} }
 
 // NotBetween 范围外
-func NotBetween(col string, lo, hi interface{}) Expr { return &exprBetween{col: col, lo: lo, hi: hi, not: true} }
+func NotBetween(col string, lo, hi interface{}) Expr {
+	return &exprBetween{col: col, lo: lo, hi: hi, not: true}
+}
 
 // IsNull 为空
 func IsNull(col string) Expr { return &exprNull{col: col} }
