@@ -185,9 +185,17 @@ func TableNameFromType(t reflect.Type) string {
 	// 创建零值实例
 	instance := reflect.New(t).Interface()
 
-	// 检查是否实现了Tabler接口
+	// GetTableName -> TableName 判空回落：内嵌 BaseModel 提升的空实现返回空串，
+	// 无判空会短路类型名推断（与 ResolveTableName 优先级保持一致）
+	if getter, ok := instance.(interface{ GetTableName() string }); ok {
+		if name := getter.GetTableName(); name != "" {
+			return applyTableNameConfig(name)
+		}
+	}
 	if tabler, ok := instance.(Tabler); ok {
-		return applyTableNameConfig(tabler.TableName())
+		if name := tabler.TableName(); name != "" {
+			return applyTableNameConfig(name)
+		}
 	}
 
 	// 从类型名推断

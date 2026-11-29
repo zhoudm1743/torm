@@ -1309,18 +1309,35 @@ func (m *BaseModel) AutoMigrate(models ...interface{}) error {
 		if baseModel, ok := model.(*BaseModel); ok {
 			tableName = baseModel.GetTableName()
 		} else {
-			// 检查是否有嵌入的BaseModel
-			modelValue := reflect.ValueOf(model)
-			if modelValue.Kind() == reflect.Ptr {
-				modelValue = modelValue.Elem()
+			// 优先读取模型自身实现的表名方法（GetTableName -> TableName 判空回落），
+			// 内嵌 BaseModel 提升的空实现不能短路自定义方法
+			if getter, ok := model.(interface{ GetTableName() string }); ok {
+				if name := getter.GetTableName(); name != "" {
+					tableName = name
+				}
+			}
+			if tableName == "" {
+				if tabler, ok := model.(Tabler); ok {
+					if name := tabler.TableName(); name != "" {
+						tableName = name
+					}
+				}
 			}
 
-			if modelValue.Kind() == reflect.Struct {
-				baseModelField := modelValue.FieldByName("BaseModel")
-				if baseModelField.IsValid() && baseModelField.Type() == reflect.TypeOf(BaseModel{}) {
-					if baseModelField.CanAddr() {
-						baseModelPtr := baseModelField.Addr().Interface().(*BaseModel)
-						tableName = baseModelPtr.GetTableName()
+			// 再从嵌入的BaseModel配置中读取（NewModel 创建的模型配置存在这里）
+			if tableName == "" {
+				modelValue := reflect.ValueOf(model)
+				if modelValue.Kind() == reflect.Ptr {
+					modelValue = modelValue.Elem()
+				}
+
+				if modelValue.Kind() == reflect.Struct {
+					baseModelField := modelValue.FieldByName("BaseModel")
+					if baseModelField.IsValid() && baseModelField.Type() == reflect.TypeOf(BaseModel{}) {
+						if baseModelField.CanAddr() {
+							baseModelPtr := baseModelField.Addr().Interface().(*BaseModel)
+							tableName = baseModelPtr.GetTableName()
+						}
 					}
 				}
 			}
