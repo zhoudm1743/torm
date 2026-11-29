@@ -143,10 +143,10 @@ func (u *upperString) Scan(value interface{}) error {
 }
 
 type ptrUser struct {
-	ID      int64      `json:"id" torm:"primary_key,auto_increment,column:id"`
-	Name    *string    `json:"name"`
-	Age     *int       `json:"age"`
-	Created *time.Time `json:"created"`
+	ID      int64       `json:"id" torm:"primary_key,auto_increment,column:id"`
+	Name    *string     `json:"name"`
+	Age     *int        `json:"age"`
+	Created *time.Time  `json:"created"`
 	Alias   upperString `json:"alias"`
 }
 
