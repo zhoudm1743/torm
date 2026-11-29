@@ -2,43 +2,14 @@ package db
 
 import (
 	"context"
-	"database/sql"
 	"time"
 )
 
-// ConnectionInterface 数据库连接接口
-type ConnectionInterface interface {
-	// 连接管理
-	Connect() error
-	Close() error
-	Ping() error
-	IsConnected() bool
-
-	// 查询操作
-	Query(query string, args ...interface{}) (*sql.Rows, error)
-	QueryRow(query string, args ...interface{}) *sql.Row
-	Exec(query string, args ...interface{}) (sql.Result, error)
-
-	// 事务操作
-	Begin() (TransactionInterface, error)
-	BeginTx(opts *sql.TxOptions) (TransactionInterface, error)
-
-	// 连接信息
-	GetConfig() *Config
-	GetDriver() string
-	GetStats() sql.DBStats
-	GetDB() *sql.DB
-}
-
-// TransactionInterface 事务接口
-type TransactionInterface interface {
-	Query(query string, args ...interface{}) (*sql.Rows, error)
-	QueryRow(query string, args ...interface{}) *sql.Row
-	Exec(query string, args ...interface{}) (sql.Result, error)
-	Commit() error
-	Rollback() error
-}
-
+// 连接与事务接口统一定义在 connection.go 中：
+//   - Connection   数据库连接接口
+//   - TxInterface    事务接口（含嵌套事务保存点）
+//   - TransactionInterface 为 TxInterface 的兼容别名
+//
 // QueryInterface 查询构造器接口
 type QueryInterface interface {
 	// 表设置
@@ -120,11 +91,6 @@ type QueryInterface interface {
 	// SQL构建
 	ToSQL() (string, []interface{}, error)
 	Clone() QueryInterface
-
-	// 模型支持 - 新增功能
-	InsertModel(model interface{}) (int64, error)      // 插入模型实例
-	UpdateModel(model interface{}) (int64, error)      // 更新模型实例
-	FindModel(id interface{}, model interface{}) error // 查找并填充模型
 }
 
 // SimplePagination 简单分页结果
@@ -136,52 +102,6 @@ type SimplePagination struct {
 	LastPage    int                      `json:"last_page"`
 	From        int                      `json:"from"`
 	To          int                      `json:"to"`
-}
-
-// BuilderInterface SQL构建器接口
-type BuilderInterface interface {
-	BuildSelect(query QueryInterface) (string, []interface{}, error)
-	BuildInsert(table string, data map[string]interface{}) (string, []interface{}, error)
-	BuildInsertBatch(table string, data []map[string]interface{}) (string, []interface{}, error)
-	BuildUpdate(query QueryInterface, data map[string]interface{}) (string, []interface{}, error)
-	BuildDelete(query QueryInterface) (string, []interface{}, error)
-	BuildCount(query QueryInterface) (string, []interface{}, error)
-	QuoteIdentifier(identifier string) string
-	QuoteValue(value interface{}) string
-}
-
-// ModelInterface 模型接口
-type ModelInterface interface {
-	// 表信息
-	TableName() string
-	PrimaryKey() string
-	GetConnection() string
-
-	// 数据操作
-	Save() error
-	Delete() error
-	Reload() error
-
-	// 属性操作
-	GetAttribute(key string) interface{}
-	SetAttribute(key string, value interface{})
-	GetAttributes() map[string]interface{}
-	SetAttributes(attributes map[string]interface{})
-
-	// 状态检查
-	IsNew() bool
-	IsDirty() bool
-	GetDirty() map[string]interface{}
-
-	// 事件钩子
-	BeforeSave() error
-	AfterSave() error
-	BeforeCreate() error
-	AfterCreate() error
-	BeforeUpdate() error
-	AfterUpdate() error
-	BeforeDelete() error
-	AfterDelete() error
 }
 
 // CacheInterface 基础缓存接口

@@ -57,7 +57,7 @@ func TestProperty9_AggregateCorrectness(t *testing.T) {
 
 			// Insert records
 			for i := 0; i < count; i++ {
-				q := NewQuery(conn).Table(tableName)
+				q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 				_, err := q.Insert(map[string]interface{}{
 					"name":  fmt.Sprintf("item_%d", i),
 					"value": i * 10,
@@ -69,7 +69,7 @@ func TestProperty9_AggregateCorrectness(t *testing.T) {
 			}
 
 			// Count
-			q := NewQuery(conn).Table(tableName)
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 			result, err := q.Count()
 			if err != nil {
 				t.Logf("Count failed: %v", err)
@@ -100,7 +100,7 @@ func TestProperty9_AggregateCorrectness(t *testing.T) {
 			expectedSum := 0
 			for i, v := range values {
 				expectedSum += v
-				q := NewQuery(conn).Table(tableName)
+				q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 				_, err := q.Insert(map[string]interface{}{
 					"name":  fmt.Sprintf("item_%d", i),
 					"value": v,
@@ -111,7 +111,7 @@ func TestProperty9_AggregateCorrectness(t *testing.T) {
 			}
 
 			// Sum
-			q := NewQuery(conn).Table(tableName)
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 			result, err := q.Sum("value")
 			if err != nil {
 				t.Logf("Sum failed: %v", err)
@@ -142,7 +142,7 @@ func TestProperty9_AggregateCorrectness(t *testing.T) {
 			sum := 0
 			for i, v := range values {
 				sum += v
-				q := NewQuery(conn).Table(tableName)
+				q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 				_, err := q.Insert(map[string]interface{}{
 					"name":  fmt.Sprintf("item_%d", i),
 					"value": v,
@@ -154,7 +154,7 @@ func TestProperty9_AggregateCorrectness(t *testing.T) {
 			expectedAvg := float64(sum) / float64(len(values))
 
 			// Avg
-			q := NewQuery(conn).Table(tableName)
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 			result, err := q.Avg("value")
 			if err != nil {
 				t.Logf("Avg failed: %v", err)
@@ -192,7 +192,7 @@ func TestProperty9_AggregateCorrectness(t *testing.T) {
 				if v > expectedMax {
 					expectedMax = v
 				}
-				q := NewQuery(conn).Table(tableName)
+				q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 				_, err := q.Insert(map[string]interface{}{
 					"name":  fmt.Sprintf("item_%d", i),
 					"value": v,
@@ -203,7 +203,7 @@ func TestProperty9_AggregateCorrectness(t *testing.T) {
 			}
 
 			// Max
-			q := NewQuery(conn).Table(tableName)
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 			result, err := q.Max("value")
 			if err != nil {
 				t.Logf("Max failed: %v", err)
@@ -248,7 +248,7 @@ func TestProperty9_AggregateCorrectness(t *testing.T) {
 				if v < expectedMin {
 					expectedMin = v
 				}
-				q := NewQuery(conn).Table(tableName)
+				q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 				_, err := q.Insert(map[string]interface{}{
 					"name":  fmt.Sprintf("item_%d", i),
 					"value": v,
@@ -259,7 +259,7 @@ func TestProperty9_AggregateCorrectness(t *testing.T) {
 			}
 
 			// Min
-			q := NewQuery(conn).Table(tableName)
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 			result, err := q.Min("value")
 			if err != nil {
 				t.Logf("Min failed: %v", err)
@@ -301,7 +301,7 @@ func TestProperty9_AggregateCorrectness(t *testing.T) {
 				if v > threshold {
 					expectedCount++
 				}
-				q := NewQuery(conn).Table(tableName)
+				q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 				_, err := q.Insert(map[string]interface{}{
 					"name":  fmt.Sprintf("item_%d", i),
 					"value": v,
@@ -312,7 +312,7 @@ func TestProperty9_AggregateCorrectness(t *testing.T) {
 			}
 
 			// Count with WHERE
-			q := NewQuery(conn).Table(tableName).Where("value", ">", threshold)
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName).Where("value", ">", threshold)
 			result, err := q.Count()
 			if err != nil {
 				t.Logf("Count with WHERE failed: %v", err)
@@ -342,7 +342,7 @@ func TestProperty9_AggregateCorrectness(t *testing.T) {
 				if v > threshold {
 					expectedSum += v
 				}
-				q := NewQuery(conn).Table(tableName)
+				q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 				_, err := q.Insert(map[string]interface{}{
 					"name":  fmt.Sprintf("item_%d", i),
 					"value": v,
@@ -353,7 +353,7 @@ func TestProperty9_AggregateCorrectness(t *testing.T) {
 			}
 
 			// Sum with WHERE
-			q := NewQuery(conn).Table(tableName).Where("value", ">", threshold)
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName).Where("value", ">", threshold)
 			result, err := q.Sum("value")
 			if err != nil {
 				t.Logf("Sum with WHERE failed: %v", err)

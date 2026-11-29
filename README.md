@@ -20,7 +20,7 @@ TORM 是一个高性能 Go ORM 框架，对 database/sql 进行深度封装，�
 
 ## ✨ 主要特性
 
-- **多数据库支持**: MySQL、PostgreSQL、SQLite 完整支持
+- **多数据库支持**: MySQL、PostgreSQL、SQLite、SQL Server 完整支持
 - **链式查询构建器**: 流畅的 API，支持参数化查询和数组参数
 - **完整模型系统**: 时间戳、软删除、访问器/修改器、JSON 字段
 - **关联关系**: HasOne、HasMany、BelongsTo、BelongsToMany 及预加载
@@ -41,7 +41,8 @@ go get github.com/zhoudm1743/torm
 # 安装数据库驱动（根据需要选择）
 go get github.com/go-sql-driver/mysql    # MySQL
 go get github.com/lib/pq                 # PostgreSQL
-go get github.com/mattn/go-sqlite3       # SQLite
+go get modernc.org/sqlite                # SQLite（纯Go实现，无需CGO）
+go get github.com/denisenkom/go-mssqldb  # SQL Server
 ```
 
 ### 基础用法
@@ -79,8 +80,7 @@ func main() {
     })
 
     // 2. 自动创建表结构
-    user := &User{}
-    user.AutoMigrate()
+    torm.AutoMigrate(&User{})
 
     // 3. 创建记录
     newUser := &User{

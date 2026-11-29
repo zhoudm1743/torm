@@ -288,9 +288,11 @@ func WrapError(err error, code ErrorCode, message string) *TormError {
 		return nil
 	}
 
-	// 如果已经是TormError，保留原始信息
+	// 如果已经是TormError，保留原始信息，但用新的错误码重新分类
+	// （外层包装通常是更具体的分类，如重复键/未找到，应覆盖通用查询错误码）
 	if te, ok := err.(*TormError); ok {
 		clone := te.Clone()
+		clone.Code = code
 		clone.Message = message + ": " + clone.Message
 		return clone
 	}
@@ -429,68 +431,72 @@ var (
 	ErrCacheKeyNotFound = NewError(ErrCodeCacheKeyNotFound, "cache key not found")
 )
 
-// IsConnectionError 检查是否为连接错误
-func IsConnectionError(err error) bool {
-	if te, ok := err.(*TormError); ok {
-		return te.Code >= 2000 && te.Code < 3000
+// tormErrorChain 遍历错误链中的所有TormError（支持多层包装）
+func tormErrorChain(err error) []*TormError {
+	var out []*TormError
+	for err != nil {
+		if te, ok := err.(*TormError); ok {
+			out = append(out, te)
+		}
+		u, ok := err.(interface{ Unwrap() error })
+		if !ok {
+			break
+		}
+		err = u.Unwrap()
+	}
+	return out
+}
+
+// anyTormError 错误链中是否存在满足条件的TormError
+func anyTormError(err error, pred func(code ErrorCode) bool) bool {
+	for _, te := range tormErrorChain(err) {
+		if pred(te.Code) {
+			return true
+		}
 	}
 	return false
+}
+
+// IsConnectionError 检查是否为连接错误
+func IsConnectionError(err error) bool {
+	return anyTormError(err, func(code ErrorCode) bool { return code >= 2000 && code < 3000 })
 }
 
 // IsQueryError 检查是否为查询错误
 func IsQueryError(err error) bool {
-	if te, ok := err.(*TormError); ok {
-		return te.Code >= 3000 && te.Code < 4000
-	}
-	return false
+	return anyTormError(err, func(code ErrorCode) bool { return code >= 3000 && code < 4000 })
 }
 
 // IsTransactionError 检查是否为事务错误
 func IsTransactionError(err error) bool {
-	if te, ok := err.(*TormError); ok {
-		return te.Code >= 4000 && te.Code < 5000
-	}
-	return false
+	return anyTormError(err, func(code ErrorCode) bool { return code >= 4000 && code < 5000 })
 }
 
 // IsModelError 检查是否为模型错误
 func IsModelError(err error) bool {
-	if te, ok := err.(*TormError); ok {
-		return te.Code >= 5000 && te.Code < 6000
-	}
-	return false
+	return anyTormError(err, func(code ErrorCode) bool { return code >= 5000 && code < 6000 })
 }
 
 // IsNotFoundError 检查是否为记录不存在错误
 func IsNotFoundError(err error) bool {
-	if te, ok := err.(*TormError); ok {
-		return te.Code == ErrCodeRecordNotFound
-	}
-	return false
+	return anyTormError(err, func(code ErrorCode) bool { return code == ErrCodeRecordNotFound })
 }
 
 // IsDuplicateError 检查是否为重复键错误
 func IsDuplicateError(err error) bool {
-	if te, ok := err.(*TormError); ok {
-		return te.Code == ErrCodeDuplicateKey
-	}
-	return false
+	return anyTormError(err, func(code ErrorCode) bool { return code == ErrCodeDuplicateKey })
 }
 
 // IsTimeoutError 检查是否为超时错误
 func IsTimeoutError(err error) bool {
-	if te, ok := err.(*TormError); ok {
-		return te.Code == ErrCodeTimeout || te.Code == ErrCodeQueryTimeout || te.Code == ErrCodeConnectionTimeout
-	}
-	return false
+	return anyTormError(err, func(code ErrorCode) bool {
+		return code == ErrCodeTimeout || code == ErrCodeQueryTimeout || code == ErrCodeConnectionTimeout
+	})
 }
 
 // IsCanceledError 检查是否为取消错误
 func IsCanceledError(err error) bool {
-	if te, ok := err.(*TormError); ok {
-		return te.Code == ErrCodeCanceled
-	}
-	return false
+	return anyTormError(err, func(code ErrorCode) bool { return code == ErrCodeCanceled })
 }
 
 // ExtractTormError 从错误链中提取TormError

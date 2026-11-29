@@ -278,7 +278,7 @@ func TestProperty6_HasOneRelationship(t *testing.T) {
 			// Get profile using HasOne relation
 			profileRelation := user.HasOne(&BaseModel{}, "user_id", "id")
 			profileRelation.relatedTable = "profiles"
-			profileRelation.query, _ = db.NewQueryBuilder("default")
+			profileRelation.query = db.NewQueryBuilder("default")
 			profileRelation.query = profileRelation.query.From("profiles")
 
 			profile, err := profileRelation.First()
@@ -361,7 +361,7 @@ func TestProperty6_HasManyRelationship(t *testing.T) {
 			// Get posts using HasMany relation
 			postsRelation := user.HasMany(&BaseModel{}, "user_id", "id")
 			postsRelation.relatedTable = "posts"
-			postsRelation.query, _ = db.NewQueryBuilder("default")
+			postsRelation.query = db.NewQueryBuilder("default")
 			postsRelation.query = postsRelation.query.From("posts")
 
 			posts, err := postsRelation.Get()
@@ -444,7 +444,7 @@ func TestProperty6_BelongsToRelationship(t *testing.T) {
 			// Get user using BelongsTo relation
 			userRelation := post.BelongsTo(&BaseModel{}, "user_id", "id")
 			userRelation.relatedTable = "users"
-			userRelation.query, _ = db.NewQueryBuilder("default")
+			userRelation.query = db.NewQueryBuilder("default")
 			userRelation.query = userRelation.query.From("users")
 
 			user, err := userRelation.First()
@@ -534,9 +534,9 @@ func TestProperty6_BelongsToManyRelationship(t *testing.T) {
 			}
 
 			// Get roles using BelongsToMany relation
-			rolesRelation := user.BelongsToMany(&BaseModel{}, "role_user", "role_id", "user_id")
+			rolesRelation := user.BelongsToMany(&BaseModel{}, "role_user", "user_id", "role_id")
 			rolesRelation.relatedTable = "roles"
-			rolesRelation.query, _ = db.NewQueryBuilder("default")
+			rolesRelation.query = db.NewQueryBuilder("default")
 			rolesRelation.query = rolesRelation.query.From("roles")
 
 			roles, err := rolesRelation.Get()
@@ -621,7 +621,7 @@ func TestProperty6_EagerLoadingConsistency(t *testing.T) {
 			RegisterRelation("users", "posts", RelationHasMany, func(parent *BaseModel) RelationInterface {
 				relation := parent.HasMany(&BaseModel{}, "user_id", "id")
 				relation.relatedTable = "posts"
-				relation.query, _ = db.NewQueryBuilder("default")
+				relation.query = db.NewQueryBuilder("default")
 				relation.query = relation.query.From("posts")
 				return relation
 			})
@@ -636,7 +636,7 @@ func TestProperty6_EagerLoadingConsistency(t *testing.T) {
 
 			postsRelation := user.HasMany(&BaseModel{}, "user_id", "id")
 			postsRelation.relatedTable = "posts"
-			postsRelation.query, _ = db.NewQueryBuilder("default")
+			postsRelation.query = db.NewQueryBuilder("default")
 			postsRelation.query = postsRelation.query.From("posts")
 
 			lazyPosts, err := postsRelation.Get()
@@ -754,7 +754,7 @@ func TestProperty6_RelationshipConstraints(t *testing.T) {
 			// Get posts with constraint (title LIKE 'Important%')
 			postsRelation := user.HasMany(&BaseModel{}, "user_id", "id")
 			postsRelation.relatedTable = "posts"
-			postsRelation.query, _ = db.NewQueryBuilder("default")
+			postsRelation.query = db.NewQueryBuilder("default")
 			postsRelation.query = postsRelation.query.From("posts")
 
 			// Apply constraint

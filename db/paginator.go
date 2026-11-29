@@ -28,6 +28,91 @@ type SimplePaginator struct {
 // PaginationResult 分页结果（向下兼容旧代码）
 type PaginationResult = SimplePagination
 
+// ============================================================================
+// SimplePagination 方法
+// ============================================================================
+
+// HasPages 是否有多页
+func (p *SimplePagination) HasPages() bool {
+	return p.LastPage > 1
+}
+
+// HasMorePages 是否有更多页
+func (p *SimplePagination) HasMorePages() bool {
+	return p.CurrentPage < p.LastPage
+}
+
+// OnFirstPage 是否在第一页
+func (p *SimplePagination) OnFirstPage() bool {
+	return p.CurrentPage <= 1
+}
+
+// OnLastPage 是否在最后一页
+func (p *SimplePagination) OnLastPage() bool {
+	return p.CurrentPage >= p.LastPage
+}
+
+// PreviousPage 上一页页码
+func (p *SimplePagination) PreviousPage() int {
+	if p.CurrentPage <= 1 {
+		return 1
+	}
+	return p.CurrentPage - 1
+}
+
+// NextPage 下一页页码
+func (p *SimplePagination) NextPage() int {
+	if p.CurrentPage >= p.LastPage {
+		return p.LastPage
+	}
+	return p.CurrentPage + 1
+}
+
+// Items 获取当前页数据
+func (p *SimplePagination) Items() []map[string]interface{} {
+	return p.Data
+}
+
+// Count 获取当前页记录数
+func (p *SimplePagination) Count() int {
+	return len(p.Data)
+}
+
+// IsEmpty 当前页是否为空
+func (p *SimplePagination) IsEmpty() bool {
+	return len(p.Data) == 0
+}
+
+// IsNotEmpty 当前页是否不为空
+func (p *SimplePagination) IsNotEmpty() bool {
+	return len(p.Data) > 0
+}
+
+// GetPageRange 获取页码范围（用于分页导航）
+// 返回以当前页为中心的页码列表
+func (p *SimplePagination) GetPageRange(onEachSide int) []int {
+	if onEachSide < 1 {
+		onEachSide = 3
+	}
+
+	start := p.CurrentPage - onEachSide
+	if start < 1 {
+		start = 1
+	}
+
+	end := p.CurrentPage + onEachSide
+	if end > p.LastPage {
+		end = p.LastPage
+	}
+
+	pages := make([]int, 0, end-start+1)
+	for i := start; i <= end; i++ {
+		pages = append(pages, i)
+	}
+
+	return pages
+}
+
 // NewPaginator 创建新的分页器
 func NewPaginator(data []map[string]interface{}, total int64, page, perPage int) *Paginator {
 	if page < 1 {
@@ -239,70 +324,7 @@ func (p *SimplePaginator) ToMap() map[string]interface{} {
 }
 
 // ============================================================================
-// Query 分页方法
-// ============================================================================
-
-// Paginate 分页查询 - 返回完整分页信息（包含总数）
-// 适用于需要显示总页数的场景
-func (q *Query) Paginate(page, perPage int) (*Paginator, error) {
-	if page < 1 {
-		page = 1
-	}
-	if perPage < 1 {
-		perPage = 15
-	}
-
-	// 克隆查询用于计数（避免修改原查询）
-	countQuery := q.Clone()
-
-	// 获取总数
-	total, err := countQuery.Count()
-	if err != nil {
-		return nil, WrapError(err, ErrCodeQueryFailed, "pagination count failed")
-	}
-
-	// 计算分页信息
-	offset := (page - 1) * perPage
-
-	// 设置分页参数并获取数据
-	q.Limit(perPage).Offset(offset)
-	data, err := q.Get()
-	if err != nil {
-		return nil, WrapError(err, ErrCodeQueryFailed, "pagination query failed")
-	}
-
-	return NewPaginator(data, total, page, perPage), nil
-}
-
-// SimplePaginate 简单分页查询 - 不计算总数，适用于大数据集
-// 只判断是否有下一页，性能更好
-func (q *Query) SimplePaginate(page, perPage int) (*SimplePaginator, error) {
-	if page < 1 {
-		page = 1
-	}
-	if perPage < 1 {
-		perPage = 15
-	}
-
-	offset := (page - 1) * perPage
-
-	// 多查询一条记录来判断是否还有更多数据
-	q.Limit(perPage + 1).Offset(offset)
-	data, err := q.Get()
-	if err != nil {
-		return nil, WrapError(err, ErrCodeQueryFailed, "simple pagination query failed")
-	}
-
-	hasMore := len(data) > perPage
-	if hasMore {
-		data = data[:perPage] // 移除多查询的那条记录
-	}
-
-	return NewSimplePaginator(data, page, perPage, hasMore), nil
-}
-
-// ============================================================================
-// QueryBuilder 分页方法（向下兼容）
+// QueryBuilder 分页方法
 // ============================================================================
 
 // Paginate 分页查询 - 返回完整分页信息（包含总数）

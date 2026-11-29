@@ -4,15 +4,18 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"sync"
 )
 
-// DBTransaction 事务实现（兼容旧接口）
+// DBTransaction 事务实现
 type DBTransaction struct {
-	tx  *sql.Tx
-	ctx context.Context
+	tx             *sql.Tx
+	ctx            context.Context
+	savepointCount int
+	mu             sync.Mutex
 }
 
-// NewTransaction 创建新事务（使用新的Connection接口）
+// NewTransaction 创建新事务
 func NewTransaction(conn Connection) (*DBTransaction, error) {
 	if conn == nil {
 		return nil, fmt.Errorf("连接不能为空")
@@ -36,17 +39,32 @@ func NewTransaction(conn Connection) (*DBTransaction, error) {
 
 // Query 执行查询
 func (t *DBTransaction) Query(query string, args ...interface{}) (*sql.Rows, error) {
-	return t.tx.QueryContext(t.ctx, query, args...)
+	return t.QueryContext(context.Background(), query, args...)
+}
+
+// QueryContext 执行带上下文的查询
+func (t *DBTransaction) QueryContext(ctx context.Context, query string, args ...interface{}) (*sql.Rows, error) {
+	return t.tx.QueryContext(ctx, query, args...)
 }
 
 // QueryRow 执行查询单行
 func (t *DBTransaction) QueryRow(query string, args ...interface{}) *sql.Row {
-	return t.tx.QueryRowContext(t.ctx, query, args...)
+	return t.QueryRowContext(context.Background(), query, args...)
+}
+
+// QueryRowContext 执行带上下文的单行查询
+func (t *DBTransaction) QueryRowContext(ctx context.Context, query string, args ...interface{}) *sql.Row {
+	return t.tx.QueryRowContext(ctx, query, args...)
 }
 
 // Exec 执行语句
 func (t *DBTransaction) Exec(query string, args ...interface{}) (sql.Result, error) {
-	return t.tx.ExecContext(t.ctx, query, args...)
+	return t.ExecContext(context.Background(), query, args...)
+}
+
+// ExecContext 执行带上下文的语句
+func (t *DBTransaction) ExecContext(ctx context.Context, query string, args ...interface{}) (sql.Result, error) {
+	return t.tx.ExecContext(ctx, query, args...)
 }
 
 // Commit 提交事务
@@ -57,6 +75,52 @@ func (t *DBTransaction) Commit() error {
 // Rollback 回滚事务
 func (t *DBTransaction) Rollback() error {
 	return t.tx.Rollback()
+}
+
+// Savepoint 创建保存点（嵌套事务）
+func (t *DBTransaction) Savepoint(name string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	_, err := t.tx.Exec(fmt.Sprintf("SAVEPOINT %s", name))
+	if err != nil {
+		return WrapErrorf(err, ErrCodeTransactionFailed, "failed to create savepoint: %s", name)
+	}
+
+	t.savepointCount++
+	return nil
+}
+
+// RollbackTo 回滚到保存点
+func (t *DBTransaction) RollbackTo(name string) error {
+	_, err := t.tx.Exec(fmt.Sprintf("ROLLBACK TO SAVEPOINT %s", name))
+	if err != nil {
+		return WrapErrorf(err, ErrCodeTransactionRollbackFailed, "failed to rollback to savepoint: %s", name)
+	}
+
+	return nil
+}
+
+// ReleaseSavepoint 释放保存点
+func (t *DBTransaction) ReleaseSavepoint(name string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	_, err := t.tx.Exec(fmt.Sprintf("RELEASE SAVEPOINT %s", name))
+	if err != nil {
+		return WrapErrorf(err, ErrCodeTransactionFailed, "failed to release savepoint: %s", name)
+	}
+
+	if t.savepointCount > 0 {
+		t.savepointCount--
+	}
+
+	return nil
+}
+
+// GetTx 获取底层事务
+func (t *DBTransaction) GetTx() *sql.Tx {
+	return t.tx
 }
 
 // Transaction 便捷的事务执行函数
@@ -71,24 +135,7 @@ func Transaction(fn func(tx TransactionInterface) error, connectionName ...strin
 		return fmt.Errorf("获取数据库连接失败: %w", err)
 	}
 
-	tx, err := NewTransaction(conn)
-	if err != nil {
-		return err
-	}
-
-	defer func() {
-		if r := recover(); r != nil {
-			tx.Rollback()
-			panic(r)
-		}
-	}()
-
-	if err := fn(tx); err != nil {
-		tx.Rollback()
-		return err
-	}
-
-	return tx.Commit()
+	return conn.RunTransaction(fn)
 }
 
 // BeginTransaction 开始事务
@@ -106,7 +153,7 @@ func BeginTransaction(connectionName ...string) (*DBTransaction, error) {
 	return NewTransaction(conn)
 }
 
-// RunInTransaction 在事务中执行函数（使用新的TxInterface）
+// RunInTransaction 在事务中执行函数
 func RunInTransaction(fn func(tx TxInterface) error, connectionName ...string) error {
 	connName := "default"
 	if len(connectionName) > 0 {

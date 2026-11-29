@@ -103,7 +103,7 @@ func TestProperty2_CRUDOperationsConsistency(t *testing.T) {
 			cleanupTestTable(conn, tableName)
 
 			// Insert data
-			q := NewQuery(conn).Table(tableName)
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 			insertedID, err := q.Insert(map[string]interface{}{
 				"name":  name,
 				"value": value,
@@ -118,7 +118,7 @@ func TestProperty2_CRUDOperationsConsistency(t *testing.T) {
 			}
 
 			// Get data
-			q2 := NewQuery(conn).Table(tableName).Where("id", "=", insertedID)
+			q2 := NewQueryBuilder("").WithConnection(conn).From(tableName).Where("id", "=", insertedID)
 			results, err := q2.Get()
 			if err != nil {
 				t.Logf("Get failed: %v", err)
@@ -154,13 +154,13 @@ func TestProperty2_CRUDOperationsConsistency(t *testing.T) {
 			cleanupTestTable(conn, tableName)
 
 			// Insert multiple records
-			q := NewQuery(conn).Table(tableName)
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 			q.Insert(map[string]interface{}{"name": name + "_1", "value": 1})
-			q2 := NewQuery(conn).Table(tableName)
+			q2 := NewQueryBuilder("").WithConnection(conn).From(tableName)
 			q2.Insert(map[string]interface{}{"name": name + "_2", "value": 2})
 
 			// First should return only one record
-			q3 := NewQuery(conn).Table(tableName).OrderBy("id", "ASC")
+			q3 := NewQueryBuilder("").WithConnection(conn).From(tableName).OrderBy("id", "ASC")
 			result, err := q3.First()
 			if err != nil {
 				t.Logf("First failed: %v", err)
@@ -194,7 +194,7 @@ func TestProperty2_CRUDOperationsConsistency(t *testing.T) {
 			cleanupTestTable(conn, tableName)
 
 			// Insert data
-			q := NewQuery(conn).Table(tableName)
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 			insertedID, err := q.Insert(map[string]interface{}{
 				"name":  name,
 				"value": value,
@@ -204,7 +204,7 @@ func TestProperty2_CRUDOperationsConsistency(t *testing.T) {
 			}
 
 			// Find by ID
-			q2 := NewQuery(conn).Table(tableName)
+			q2 := NewQueryBuilder("").WithConnection(conn).From(tableName)
 			result, err := q2.Find(insertedID)
 			if err != nil {
 				t.Logf("Find failed: %v", err)
@@ -233,14 +233,14 @@ func TestProperty2_CRUDOperationsConsistency(t *testing.T) {
 			cleanupTestTable(conn, tableName)
 
 			// Insert data
-			q := NewQuery(conn).Table(tableName)
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 			_, err := q.Insert(map[string]interface{}{"name": name, "value": 1})
 			if err != nil {
 				return false
 			}
 
 			// Check exists
-			q2 := NewQuery(conn).Table(tableName).Where("name", "=", name)
+			q2 := NewQueryBuilder("").WithConnection(conn).From(tableName).Where("name", "=", name)
 			exists, err := q2.Exists()
 			if err != nil {
 				t.Logf("Exists failed: %v", err)
@@ -253,7 +253,7 @@ func TestProperty2_CRUDOperationsConsistency(t *testing.T) {
 			}
 
 			// Check non-existing
-			q3 := NewQuery(conn).Table(tableName).Where("name", "=", name+"_nonexistent")
+			q3 := NewQueryBuilder("").WithConnection(conn).From(tableName).Where("name", "=", name+"_nonexistent")
 			notExists, err := q3.Exists()
 			if err != nil {
 				return false
@@ -280,7 +280,7 @@ func TestProperty2_CRUDOperationsConsistency(t *testing.T) {
 			cleanupTestTable(conn, tableName)
 
 			// Insert data
-			q := NewQuery(conn).Table(tableName)
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 			insertedID, err := q.Insert(map[string]interface{}{
 				"name":  name,
 				"value": oldValue,
@@ -290,7 +290,7 @@ func TestProperty2_CRUDOperationsConsistency(t *testing.T) {
 			}
 
 			// Update data
-			q2 := NewQuery(conn).Table(tableName).Where("id", "=", insertedID)
+			q2 := NewQueryBuilder("").WithConnection(conn).From(tableName).Where("id", "=", insertedID)
 			affected, err := q2.Update(map[string]interface{}{"value": newValue})
 			if err != nil {
 				t.Logf("Update failed: %v", err)
@@ -303,7 +303,7 @@ func TestProperty2_CRUDOperationsConsistency(t *testing.T) {
 			}
 
 			// Verify update
-			q3 := NewQuery(conn).Table(tableName)
+			q3 := NewQueryBuilder("").WithConnection(conn).From(tableName)
 			result, err := q3.Find(insertedID)
 			if err != nil {
 				return false
@@ -339,14 +339,14 @@ func TestProperty2_CRUDOperationsConsistency(t *testing.T) {
 			cleanupTestTable(conn, tableName)
 
 			// Insert data
-			q := NewQuery(conn).Table(tableName)
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 			insertedID, err := q.Insert(map[string]interface{}{"name": name, "value": 1})
 			if err != nil {
 				return false
 			}
 
 			// Delete data
-			q2 := NewQuery(conn).Table(tableName).Where("id", "=", insertedID)
+			q2 := NewQueryBuilder("").WithConnection(conn).From(tableName).Where("id", "=", insertedID)
 			affected, err := q2.Delete()
 			if err != nil {
 				t.Logf("Delete failed: %v", err)
@@ -359,7 +359,7 @@ func TestProperty2_CRUDOperationsConsistency(t *testing.T) {
 			}
 
 			// Verify deletion
-			q3 := NewQuery(conn).Table(tableName).Where("id", "=", insertedID)
+			q3 := NewQueryBuilder("").WithConnection(conn).From(tableName).Where("id", "=", insertedID)
 			exists, err := q3.Exists()
 			if err != nil {
 				return false
@@ -395,7 +395,7 @@ func TestProperty2_CRUDOperationsConsistency(t *testing.T) {
 			}
 
 			// Insert batch
-			q := NewQuery(conn).Table(tableName)
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 			affected, err := q.InsertBatch(data)
 			if err != nil {
 				t.Logf("InsertBatch failed: %v", err)
@@ -408,7 +408,7 @@ func TestProperty2_CRUDOperationsConsistency(t *testing.T) {
 			}
 
 			// Verify count
-			q2 := NewQuery(conn).Table(tableName)
+			q2 := NewQueryBuilder("").WithConnection(conn).From(tableName)
 			totalCount, err := q2.Count()
 			if err != nil {
 				return false
@@ -435,7 +435,7 @@ func TestProperty2_CRUDOperationsConsistency(t *testing.T) {
 			cleanupTestTable(conn, tableName)
 
 			// Insert data
-			q := NewQuery(conn).Table(tableName)
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 			insertedID, err := q.Insert(map[string]interface{}{
 				"name":  "increment_test",
 				"value": initialValue,
@@ -445,7 +445,7 @@ func TestProperty2_CRUDOperationsConsistency(t *testing.T) {
 			}
 
 			// Increment
-			q2 := NewQuery(conn).Table(tableName).Where("id", "=", insertedID)
+			q2 := NewQueryBuilder("").WithConnection(conn).From(tableName).Where("id", "=", insertedID)
 			_, err = q2.Increment("value", incrementAmount)
 			if err != nil {
 				t.Logf("Increment failed: %v", err)
@@ -453,7 +453,7 @@ func TestProperty2_CRUDOperationsConsistency(t *testing.T) {
 			}
 
 			// Verify
-			q3 := NewQuery(conn).Table(tableName)
+			q3 := NewQueryBuilder("").WithConnection(conn).From(tableName)
 			result, err := q3.Find(insertedID)
 			if err != nil {
 				return false
@@ -487,7 +487,7 @@ func TestProperty2_CRUDOperationsConsistency(t *testing.T) {
 			cleanupTestTable(conn, tableName)
 
 			// Insert data
-			q := NewQuery(conn).Table(tableName)
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 			insertedID, err := q.Insert(map[string]interface{}{
 				"name":  "decrement_test",
 				"value": initialValue,
@@ -497,7 +497,7 @@ func TestProperty2_CRUDOperationsConsistency(t *testing.T) {
 			}
 
 			// Decrement
-			q2 := NewQuery(conn).Table(tableName).Where("id", "=", insertedID)
+			q2 := NewQueryBuilder("").WithConnection(conn).From(tableName).Where("id", "=", insertedID)
 			_, err = q2.Decrement("value", decrementAmount)
 			if err != nil {
 				t.Logf("Decrement failed: %v", err)
@@ -505,7 +505,7 @@ func TestProperty2_CRUDOperationsConsistency(t *testing.T) {
 			}
 
 			// Verify
-			q3 := NewQuery(conn).Table(tableName)
+			q3 := NewQueryBuilder("").WithConnection(conn).From(tableName)
 			result, err := q3.Find(insertedID)
 			if err != nil {
 				return false

@@ -3,7 +3,6 @@ package db
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -18,7 +17,6 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/lib/pq" // PostgreSQL
 	_ "modernc.org/sqlite"
-	// MongoDB相关导入在mongodb_connection.go和mongodb_builder.go中
 )
 
 // 性能优化：QueryBuilder对象池
@@ -27,6 +25,7 @@ var (
 		New: func() interface{} {
 			return &QueryBuilder{
 				selectColumns:    make([]string, 0, 8),         // 预分配8个元素
+				selectRaws:       make([]QuerySelectRaw, 0, 2), // 预分配2个元素
 				whereConditions:  make([]WhereCondition, 0, 4), // 预分配4个元素
 				joinClauses:      make([]JoinClause, 0, 2),     // 预分配2个元素
 				orderByColumns:   make([]OrderByClause, 0, 2),  // 预分配2个元素
@@ -34,6 +33,7 @@ var (
 				havingConditions: make([]WhereCondition, 0, 2), // 预分配2个元素
 				timeFields:       make([]TimeFieldInfo, 0, 4),  // 预分配4个元素
 				ctx:              context.Background(),
+				baseCtx:          context.Background(),
 			}
 		},
 	}
@@ -52,6 +52,7 @@ type QueryBuilder struct {
 
 	// 查询组件
 	selectColumns    []string
+	selectRaws       []QuerySelectRaw
 	whereConditions  []WhereCondition
 	joinClauses      []JoinClause
 	orderByColumns   []OrderByClause
@@ -63,7 +64,7 @@ type QueryBuilder struct {
 	offsetCount int
 
 	// 事务相关
-	transaction TransactionInterface
+	transaction TxInterface
 
 	// 缓存相关
 	cacheEnabled bool
@@ -76,7 +77,15 @@ type QueryBuilder struct {
 	timeFields  []TimeFieldInfo
 
 	// 上下文
-	ctx context.Context
+	ctx        context.Context
+	baseCtx    context.Context    // 基础上下文，用于派生超时/截止上下文
+	cancelFunc context.CancelFunc // 用于提前取消查询
+}
+
+// QuerySelectRaw 原生SELECT表达式（含绑定参数）
+type QuerySelectRaw struct {
+	Raw      string
+	Bindings []interface{}
 }
 
 // WhereCondition WHERE条件
@@ -102,10 +111,11 @@ type JoinClause struct {
 type OrderByClause struct {
 	Column    string
 	Direction string // ASC, DESC
+	Raw       string // 原生排序表达式（OrderByRaw/OrderField），设置后Column/Direction被忽略
 }
 
 // NewQueryBuilder 创建新的查询构建器 - 连接池优化版本
-func NewQueryBuilder(connectionName string) (*QueryBuilder, error) {
+func NewQueryBuilder(connectionName string) *QueryBuilder {
 	// 从对象池获取QueryBuilder实例
 	qb := queryBuilderPool.Get().(*QueryBuilder)
 
@@ -114,7 +124,7 @@ func NewQueryBuilder(connectionName string) (*QueryBuilder, error) {
 	qb.connectionName = connectionName // 只存储连接名，不立即获取连接
 	qb.timeManager = NewTimeFieldManager()
 
-	return qb, nil
+	return qb
 }
 
 // resetQueryBuilder 重置QueryBuilder到初始状态 - 性能优化
@@ -126,6 +136,7 @@ func (qb *QueryBuilder) resetQueryBuilder() {
 
 	// 重用切片，只重置长度
 	qb.selectColumns = qb.selectColumns[:0]
+	qb.selectRaws = qb.selectRaws[:0]
 	qb.whereConditions = qb.whereConditions[:0]
 	qb.joinClauses = qb.joinClauses[:0]
 	qb.orderByColumns = qb.orderByColumns[:0]
@@ -133,15 +144,19 @@ func (qb *QueryBuilder) resetQueryBuilder() {
 	qb.havingConditions = qb.havingConditions[:0]
 	qb.timeFields = qb.timeFields[:0]
 
-	// 重置其他字段
-	qb.limitCount = 0
-	qb.offsetCount = 0
-	qb.transaction = nil
+	// 重置缓存相关字段
 	qb.cacheEnabled = false
 	qb.cacheTTL = 0
 	qb.cacheTags = nil
 	qb.cacheKey = ""
+
+	// 释放未取消的上下文，并重置
+	if qb.cancelFunc != nil {
+		qb.cancelFunc()
+		qb.cancelFunc = nil
+	}
 	qb.ctx = context.Background()
+	qb.baseCtx = context.Background()
 }
 
 // Release 释放QueryBuilder回对象池 - 新增方法
@@ -935,13 +950,13 @@ func (qb *QueryBuilder) Get() ([]map[string]interface{}, error) {
 	var err error
 
 	if qb.transaction != nil {
-		rows, err = qb.transaction.Query(sqlStr, args...)
+		rows, err = qb.transaction.QueryContext(qb.ctx, sqlStr, args...)
 	} else {
 		conn, connErr := qb.getConnection()
 		if connErr != nil {
 			return nil, connErr
 		}
-		rows, err = conn.Query(sqlStr, args...)
+		rows, err = conn.QueryContext(qb.ctx, sqlStr, args...)
 	}
 
 	if err != nil {
@@ -1017,13 +1032,13 @@ func (qb *QueryBuilder) GetRaw() ([]map[string]interface{}, error) {
 	var err error
 
 	if qb.transaction != nil {
-		rows, err = qb.transaction.Query(sqlStr, args...)
+		rows, err = qb.transaction.QueryContext(qb.ctx, sqlStr, args...)
 	} else {
 		conn, connErr := qb.getConnection()
 		if connErr != nil {
 			return nil, connErr
 		}
-		rows, err = conn.Query(sqlStr, args...)
+		rows, err = conn.QueryContext(qb.ctx, sqlStr, args...)
 	}
 
 	if err != nil {
@@ -1090,6 +1105,7 @@ func (qb *QueryBuilder) Count() (int64, error) {
 
 	// 设置COUNT查询
 	qb.selectColumns = []string{"COUNT(*) as count"}
+	qb.selectRaws = nil
 	qb.limitCount = 0  // 移除LIMIT
 	qb.offsetCount = 0 // 移除OFFSET
 
@@ -1109,13 +1125,13 @@ func (qb *QueryBuilder) Count() (int64, error) {
 	var err error
 
 	if qb.transaction != nil {
-		rows, err = qb.transaction.Query(sqlStr, args...)
+		rows, err = qb.transaction.QueryContext(qb.ctx, sqlStr, args...)
 	} else {
 		conn, connErr := qb.getConnection()
 		if connErr != nil {
 			return 0, connErr
 		}
-		rows, err = conn.Query(sqlStr, args...)
+		rows, err = conn.QueryContext(qb.ctx, sqlStr, args...)
 	}
 
 	// 恢复原始查询配置
@@ -1214,14 +1230,14 @@ func (qb *QueryBuilder) Insert(data map[string]interface{}) (int64, error) {
 		var err error
 
 		if qb.transaction != nil {
-			err = qb.transaction.QueryRow(sqlStr, args...).Scan(&lastID)
+			err = qb.transaction.QueryRowContext(qb.ctx, sqlStr, args...).Scan(&lastID)
 		} else {
 			conn, connErr := qb.getConnection()
 			if connErr != nil {
 				return 0, connErr
 			}
 			db := conn.GetDB()
-			err = db.QueryRow(sqlStr, args...).Scan(&lastID)
+			err = db.QueryRowContext(qb.ctx, sqlStr, args...).Scan(&lastID)
 		}
 
 		if err != nil {
@@ -1230,18 +1246,18 @@ func (qb *QueryBuilder) Insert(data map[string]interface{}) (int64, error) {
 			var result interface{}
 
 			if qb.transaction != nil {
-				result, err = qb.transaction.Exec(originalSQL, args...)
+				result, err = qb.transaction.ExecContext(qb.ctx, originalSQL, args...)
 			} else {
 				conn, connErr := qb.getConnection()
 				if connErr != nil {
 					return 0, connErr
 				}
-				result, err = conn.Exec(originalSQL, args...)
+				result, err = conn.ExecContext(qb.ctx, originalSQL, args...)
 			}
 
 			if err != nil {
 				// 检查是否为重复键错误
-				if strings.Contains(err.Error(), "duplicate") || strings.Contains(err.Error(), "unique") {
+				if isDuplicateKeyError(err) {
 					return 0, WrapError(err, ErrCodeDuplicateKey, "违反唯一性约束").
 						WithContext("sql", originalSQL).
 						WithContext("args", args).
@@ -1263,24 +1279,80 @@ func (qb *QueryBuilder) Insert(data map[string]interface{}) (int64, error) {
 			return 0, nil
 		}
 		return lastID, nil
+	} else if driverName == "sqlserver" || driverName == "mssql" {
+		// SQL Server使用OUTPUT INSERTED.id获取ID
+		sqlStr = strings.Replace(sqlStr, "VALUES", "OUTPUT INSERTED.id VALUES", 1)
+
+		var lastID int64
+
+		var err error
+		if qb.transaction != nil {
+			err = qb.transaction.QueryRowContext(qb.ctx, sqlStr, args...).Scan(&lastID)
+		} else {
+			conn, connErr := qb.getConnection()
+			if connErr != nil {
+				return 0, connErr
+			}
+			db := conn.GetDB()
+			err = db.QueryRowContext(qb.ctx, sqlStr, args...).Scan(&lastID)
+		}
+
+		if err != nil {
+			// 表没有id列时回退为普通执行
+			originalSQL := strings.Replace(sqlStr, "OUTPUT INSERTED.id ", "", 1)
+			var result interface{}
+
+			if qb.transaction != nil {
+				result, err = qb.transaction.ExecContext(qb.ctx, originalSQL, args...)
+			} else {
+				conn, connErr := qb.getConnection()
+				if connErr != nil {
+					return 0, connErr
+				}
+				result, err = conn.ExecContext(qb.ctx, originalSQL, args...)
+			}
+
+			if err != nil {
+				if isDuplicateKeyError(err) {
+					return 0, WrapError(err, ErrCodeDuplicateKey, "违反唯一性约束").
+						WithContext("sql", originalSQL).
+						WithContext("args", args).
+						WithContext("table", qb.tableName)
+				}
+				return 0, WrapError(err, ErrCodeQueryFailed, "SQL Server插入失败").
+					WithContext("sql", originalSQL).
+					WithContext("args", args).
+					WithContext("table", qb.tableName)
+			}
+
+			if sqlResult, ok := result.(interface{ RowsAffected() (int64, error) }); ok {
+				affected, err := sqlResult.RowsAffected()
+				if err != nil {
+					return 0, WrapError(err, ErrCodeQueryFailed, "获取影响行数失败")
+				}
+				return affected, nil
+			}
+			return 0, nil
+		}
+		return lastID, nil
 	} else {
 		// MySQL, SQLite使用LastInsertId
 		var result interface{}
 		var err error
 
 		if qb.transaction != nil {
-			result, err = qb.transaction.Exec(sqlStr, args...)
+			result, err = qb.transaction.ExecContext(qb.ctx, sqlStr, args...)
 		} else {
 			conn, connErr := qb.getConnection()
 			if connErr != nil {
 				return 0, connErr
 			}
-			result, err = conn.Exec(sqlStr, args...)
+			result, err = conn.ExecContext(qb.ctx, sqlStr, args...)
 		}
 
 		if err != nil {
 			// 检查是否为重复键错误
-			if strings.Contains(err.Error(), "duplicate") || strings.Contains(err.Error(), "UNIQUE") {
+			if isDuplicateKeyError(err) {
 				return 0, WrapError(err, ErrCodeDuplicateKey, "违反唯一性约束").
 					WithContext("sql", sqlStr).
 					WithContext("args", args).
@@ -1323,18 +1395,18 @@ func (qb *QueryBuilder) Update(data map[string]interface{}) (int64, error) {
 	var err error
 
 	if qb.transaction != nil {
-		result, err = qb.transaction.Exec(sqlStr, args...)
+		result, err = qb.transaction.ExecContext(qb.ctx, sqlStr, args...)
 	} else {
 		conn, connErr := qb.getConnection()
 		if connErr != nil {
 			return 0, connErr
 		}
-		result, err = conn.Exec(sqlStr, args...)
+		result, err = conn.ExecContext(qb.ctx, sqlStr, args...)
 	}
 
 	if err != nil {
 		// 检查是否为重复键错误
-		if strings.Contains(err.Error(), "duplicate") || strings.Contains(err.Error(), "UNIQUE") {
+		if isDuplicateKeyError(err) {
 			return 0, WrapError(err, ErrCodeDuplicateKey, "违反唯一性约束").
 				WithContext("sql", sqlStr).
 				WithContext("args", args).
@@ -1366,13 +1438,13 @@ func (qb *QueryBuilder) Delete() (int64, error) {
 	var err error
 
 	if qb.transaction != nil {
-		result, err = qb.transaction.Exec(sqlStr, args...)
+		result, err = qb.transaction.ExecContext(qb.ctx, sqlStr, args...)
 	} else {
 		conn, connErr := qb.getConnection()
 		if connErr != nil {
 			return 0, connErr
 		}
-		result, err = conn.Exec(sqlStr, args...)
+		result, err = conn.ExecContext(qb.ctx, sqlStr, args...)
 	}
 
 	if err != nil {
@@ -1397,8 +1469,6 @@ func (qb *QueryBuilder) Delete() (int64, error) {
 // buildSelectSQL 构建SELECT SQL
 func (qb *QueryBuilder) buildSelectSQL() (string, []interface{}) {
 	var sql strings.Builder
-	var args []interface{}
-	argIndex := 0
 
 	// 验证表名
 	if err := qb.validateTableName(qb.tableName); err != nil {
@@ -1406,21 +1476,24 @@ func (qb *QueryBuilder) buildSelectSQL() (string, []interface{}) {
 		return "SELECT 1 WHERE 1=0", []interface{}{}
 	}
 
-	// SELECT子句
+	// SELECT子句（原生表达式的绑定参数最先入列，占位符从 $1/@p1/? 开始编号）
+	var args []interface{}
+	argIndex := 0
+
 	sql.WriteString("SELECT ")
-	if len(qb.selectColumns) > 0 {
-		// 验证和清理选择列
-		validColumns := make([]string, 0, len(qb.selectColumns))
-		for _, col := range qb.selectColumns {
-			if cleanCol := qb.sanitizeColumn(col); cleanCol != "" {
-				validColumns = append(validColumns, cleanCol)
-			}
+	validColumns := make([]string, 0, len(qb.selectColumns)+len(qb.selectRaws))
+	for _, col := range qb.selectColumns {
+		if cleanCol := qb.sanitizeColumn(col); cleanCol != "" {
+			validColumns = append(validColumns, cleanCol)
 		}
-		if len(validColumns) > 0 {
-			sql.WriteString(strings.Join(validColumns, ", "))
-		} else {
-			sql.WriteString("*")
-		}
+	}
+	for _, sr := range qb.selectRaws {
+		validColumns = append(validColumns, qb.processPlaceholders(sr.Raw, argIndex))
+		args = append(args, sr.Bindings...)
+		argIndex += len(sr.Bindings)
+	}
+	if len(validColumns) > 0 {
+		sql.WriteString(strings.Join(validColumns, ", "))
 	} else {
 		sql.WriteString("*")
 	}
@@ -1521,10 +1594,17 @@ func (qb *QueryBuilder) buildSelectSQL() (string, []interface{}) {
 	}
 
 	// ORDER BY子句
+	hasOrderBy := false
 	if len(qb.orderByColumns) > 0 {
 		sql.WriteString(" ORDER BY ")
 		validOrderBy := make([]string, 0, len(qb.orderByColumns))
 		for _, order := range qb.orderByColumns {
+			if order.Raw != "" {
+				// 原生排序表达式直接使用（OrderByRaw/OrderField），不参与列名清洗
+				validOrderBy = append(validOrderBy, order.Raw)
+				hasOrderBy = true
+				continue
+			}
 			cleanColumn := qb.sanitizeColumn(order.Column)
 			cleanDirection := qb.sanitizeDirection(order.Direction)
 			if cleanColumn != "" && cleanDirection != "" {
@@ -1533,10 +1613,19 @@ func (qb *QueryBuilder) buildSelectSQL() (string, []interface{}) {
 		}
 		if len(validOrderBy) > 0 {
 			sql.WriteString(strings.Join(validOrderBy, ", "))
+			hasOrderBy = true
 		} else {
 			// 如果没有有效的ORDER BY列，使用默认排序
 			sql.WriteString("1 ASC")
+			hasOrderBy = true
 		}
+	}
+
+	// SQL Server的OFFSET/FETCH语法要求必须有ORDER BY
+	if !hasOrderBy && (qb.limitCount > 0 || qb.offsetCount > 0) &&
+		(qb.getDriverName() == "sqlserver" || qb.getDriverName() == "mssql") {
+		sql.WriteString(" ORDER BY (SELECT NULL)")
+		hasOrderBy = true
 	}
 
 	// LIMIT和OFFSET子句（根据数据库类型调整语法）
@@ -1720,6 +1809,15 @@ func (qb *QueryBuilder) scanRows(rows *sql.Rows) ([]map[string]interface{}, erro
 	return results, nil
 }
 
+// isDuplicateKeyError 判断错误是否为唯一键/主键冲突（大小写不敏感，兼容各驱动报错文本）
+func isDuplicateKeyError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "duplicate") || strings.Contains(msg, "unique") || strings.Contains(msg, "primary key")
+}
+
 // convertDatabaseValue 转换数据库返回值为合适的Go类型
 func (qb *QueryBuilder) convertDatabaseValue(value interface{}) interface{} {
 	if value == nil {
@@ -1757,8 +1855,9 @@ func (qb *QueryBuilder) convertDatabaseValue(value interface{}) interface{} {
 	case bool:
 		return v
 	case string:
-		// 字符串可能是Base64编码的，但要谨慎处理
-		return qb.tryBase64DecodeIfText(v)
+		// 字符串原样返回；不做Base64自动解码，
+		// 纯字母数字的文本（如随机名称）是合法Base64，自动解码会破坏数据
+		return v
 	case time.Time:
 		return v
 	default:
@@ -1820,13 +1919,9 @@ func (qb *QueryBuilder) convertByteArraySmart(data []byte) interface{} {
 		return str // UUID保持为字符串
 	}
 
-	// 8. 检查是否应该跳过Base64解码
-	if qb.shouldSkipBase64Decode(str) {
-		return str
-	}
-
-	// 9. 最后尝试Base64解码
-	return qb.tryBase64DecodeIfText(str)
+	// 不做Base64自动解码：普通文本与Base64无法可靠区分，
+	// 自动解码会把合法的字母数字字符串改写成乱码（该启发式曾导致随机的属性测试数据损坏）
+	return str
 }
 
 // isNullValue 检查是否是NULL值表示
@@ -1964,41 +2059,6 @@ func (qb *QueryBuilder) isUUID(str string) bool {
 	return uuidRegex.MatchString(str)
 }
 
-// shouldSkipBase64Decode 判断是否应该跳过Base64解码
-func (qb *QueryBuilder) shouldSkipBase64Decode(str string) bool {
-	// 1. 长度太短
-	if len(str) < 4 {
-		return true
-	}
-
-	// 2. 包含明显的非Base64特征
-	if strings.ContainsAny(str, "@./\\:") {
-		return true
-	}
-
-	// 3. 看起来像URL、邮箱等
-	if qb.looksLikeURL(str) || qb.looksLikeEmail(str) {
-		return true
-	}
-
-	// 4. 包含常见的中文词汇（避免误解码）
-	commonChineseWords := []string{"用户", "管理", "系统", "数据", "测试", "高级", "初级", "活跃", "状态"}
-	for _, word := range commonChineseWords {
-		if strings.Contains(str, word) {
-			return true
-		}
-	}
-
-	// 5. 如果包含中文字符，通常不是Base64
-	for _, r := range str {
-		if r > 127 { // 非ASCII字符
-			return true
-		}
-	}
-
-	return false
-}
-
 // looksLikeJSON 检查是否看起来像JSON
 func (qb *QueryBuilder) looksLikeJSON(str string) bool {
 	str = strings.TrimSpace(str)
@@ -2018,43 +2078,6 @@ func (qb *QueryBuilder) looksLikeURL(str string) bool {
 func (qb *QueryBuilder) looksLikeEmail(str string) bool {
 	emailRegex := regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
 	return emailRegex.MatchString(str)
-}
-
-// tryBase64DecodeIfText 只对真正的文本字段尝试Base64解码
-func (qb *QueryBuilder) tryBase64DecodeIfText(str string) string {
-	// 空字符串直接返回
-	if str == "" {
-		return str
-	}
-
-	// 检查是否符合Base64格式
-	if !qb.isValidBase64Format(str) {
-		return str
-	}
-
-	// 尝试解码
-	decoded, err := base64.StdEncoding.DecodeString(str)
-	if err != nil {
-		// 尝试URL安全的Base64解码
-		if decoded, err = base64.URLEncoding.DecodeString(str); err != nil {
-			return str
-		}
-	}
-
-	// 检查解码后的内容是否是有效的UTF-8
-	if !utf8.Valid(decoded) {
-		return str
-	}
-
-	decodedStr := string(decoded)
-
-	// 验证解码后的内容是否看起来像有意义的文本
-	if !qb.isDecodedTextMeaningful(decodedStr) {
-		return str
-	}
-
-	// 解码成功且内容合理，返回解码后的字符串
-	return decodedStr
 }
 
 // isValidBase64Format 检查是否是有效的Base64格式
@@ -2150,18 +2173,25 @@ func (qb *QueryBuilder) looksLikeTimestamp(str string) bool {
 }
 
 // InTransaction 在事务中执行
-func (qb *QueryBuilder) InTransaction(tx TransactionInterface) *QueryBuilder {
+func (qb *QueryBuilder) InTransaction(tx TxInterface) *QueryBuilder {
 	newBuilder := *qb
 	newBuilder.transaction = tx
 	return &newBuilder
 }
 
-// Connection 设置连接
+// Connection 设置连接（按连接名）
 func (qb *QueryBuilder) Connection(connectionName string) *QueryBuilder {
 	conn, err := DefaultManager().Connection(connectionName)
 	if err == nil {
 		qb.connection = conn
 	}
+	return qb
+}
+
+// WithConnection 直接绑定连接实例
+// 适用于已持有 Connection 的场景（如测试或自定义连接管理），优先级高于连接名
+func (qb *QueryBuilder) WithConnection(conn Connection) *QueryBuilder {
+	qb.connection = conn
 	return qb
 }
 
@@ -2218,31 +2248,31 @@ func (qb *QueryBuilder) buildPlaceholder(index int) string {
 func (qb *QueryBuilder) processPlaceholders(sql string, startIndex int) string {
 	driverName := qb.getDriverName()
 
+	var prefix string
 	switch driverName {
 	case "postgres", "postgresql", "pq":
-		// PostgreSQL需要将?转换为$1, $2...
-		result := sql
-		placeholderCount := strings.Count(sql, "?")
-		for i := 0; i < placeholderCount; i++ {
-			placeholder := fmt.Sprintf("$%d", startIndex+i+1)
-			result = strings.Replace(result, "?", placeholder, 1)
-		}
-		return result
-
+		prefix = "$"
 	case "sqlserver", "mssql":
-		// SQL Server需要将?转换为@p1, @p2...
-		result := sql
-		placeholderCount := strings.Count(sql, "?")
-		for i := 0; i < placeholderCount; i++ {
-			placeholder := fmt.Sprintf("@p%d", startIndex+i+1)
-			result = strings.Replace(result, "?", placeholder, 1)
-		}
-		return result
-
+		prefix = "@p"
 	default:
 		// MySQL和SQLite使用?占位符，无需转换
 		return sql
 	}
+
+	// 单次遍历将 ? 替换为对应数据库的占位符，避免重复的字符串拷贝
+	var result strings.Builder
+	result.Grow(len(sql) + 8)
+	placeholderIndex := startIndex + 1
+	for i := 0; i < len(sql); i++ {
+		if sql[i] == '?' {
+			result.WriteString(prefix)
+			result.WriteString(strconv.Itoa(placeholderIndex))
+			placeholderIndex++
+		} else {
+			result.WriteByte(sql[i])
+		}
+	}
+	return result.String()
 }
 
 // convertToStringSlice 将各种类型的切片转换为[]string
@@ -2574,19 +2604,14 @@ func (qb *QueryBuilder) WhereRaw(raw string, bindings ...interface{}) *QueryBuil
 
 // SelectRaw 原生SELECT语句
 func (qb *QueryBuilder) SelectRaw(raw string, bindings ...interface{}) *QueryBuilder {
-	// 这里需要处理原生SQL和绑定参数，暂时简单处理
-	qb.selectColumns = append(qb.selectColumns, raw)
+	qb.selectRaws = append(qb.selectRaws, QuerySelectRaw{Raw: raw, Bindings: bindings})
 	return qb
 }
 
 // FieldRaw 原生字段表达式
 func (qb *QueryBuilder) FieldRaw(raw string, bindings ...interface{}) *QueryBuilder {
-	// FieldRaw用于添加复杂字段表达式
-	// 注意：当前实现不支持参数绑定，bindings参数保留以便将来扩展
-	// 建议直接在raw中包含完整的表达式，或使用SelectRaw
-
-	// 添加原生字段表达式到选择列
-	qb.selectColumns = append(qb.selectColumns, raw)
+	// FieldRaw用于添加复杂字段表达式（与SelectRaw等价，支持绑定参数）
+	qb.selectRaws = append(qb.selectRaws, QuerySelectRaw{Raw: raw, Bindings: bindings})
 	return qb
 }
 
@@ -2603,9 +2628,9 @@ func (qb *QueryBuilder) Distinct() *QueryBuilder {
 
 // OrderByRaw 原生排序
 func (qb *QueryBuilder) OrderByRaw(raw string, bindings ...interface{}) *QueryBuilder {
+	// 完整排序表达式（如 "age_plus DESC"），原样嵌入不参与列名清洗
 	qb.orderByColumns = append(qb.orderByColumns, OrderByClause{
-		Column:    raw,
-		Direction: "", // 原生SQL不需要方向
+		Raw: raw,
 	})
 	return qb
 }
@@ -2648,11 +2673,10 @@ func (qb *QueryBuilder) OrderField(field string, values []interface{}, direction
 			// 将值直接嵌入SQL（安全性：这里的值通常是预定义的枚举值）
 			valueParts[i+1] = fmt.Sprintf("'%v'", value)
 		}
-		orderExpr := fmt.Sprintf("FIELD(%s)", strings.Join(valueParts, ", "))
+		orderExpr := fmt.Sprintf("FIELD(%s) %s", strings.Join(valueParts, ", "), direction)
 
 		qb.orderByColumns = append(qb.orderByColumns, OrderByClause{
-			Column:    orderExpr,
-			Direction: direction,
+			Raw: orderExpr,
 		})
 	} else {
 		// 其他数据库使用CASE WHEN，直接生成完整SQL
@@ -2661,11 +2685,10 @@ func (qb *QueryBuilder) OrderField(field string, values []interface{}, direction
 		for i, value := range values {
 			caseSQL.WriteString(fmt.Sprintf("WHEN %s = '%v' THEN %d ", field, value, i))
 		}
-		caseSQL.WriteString("ELSE 999 END")
+		caseSQL.WriteString(fmt.Sprintf("ELSE 999 END %s", direction))
 
 		qb.orderByColumns = append(qb.orderByColumns, OrderByClause{
-			Column:    caseSQL.String(),
-			Direction: direction,
+			Raw: caseSQL.String(),
 		})
 	}
 
@@ -2680,19 +2703,58 @@ func (qb *QueryBuilder) Page(page, pageSize int) *QueryBuilder {
 }
 
 // WithContext 设置上下文
+// 支持传递context.Context用于查询取消和超时控制
 func (qb *QueryBuilder) WithContext(ctx context.Context) *QueryBuilder {
+	// 如果之前有cancel函数，先调用它以释放资源
+	if qb.cancelFunc != nil {
+		qb.cancelFunc()
+		qb.cancelFunc = nil
+	}
 	qb.ctx = ctx
+	qb.baseCtx = ctx
 	return qb
 }
 
 // WithTimeout 设置超时
+// 创建一个带超时的上下文，超时后查询将被取消
 func (qb *QueryBuilder) WithTimeout(timeout time.Duration) *QueryBuilder {
-	ctx, cancel := context.WithTimeout(qb.ctx, timeout)
-	// 注意：这里我们保存cancel函数，但实际使用时需要在适当时机调用
-	// 对于查询构建器，通常在查询执行完成后调用cancel
-	_ = cancel // 暂时忽略warning，实际项目中需要合理管理
+	// 如果之前有cancel函数，先调用它以释放资源
+	if qb.cancelFunc != nil {
+		qb.cancelFunc()
+	}
+	// 从基础上下文创建超时上下文，避免上下文链问题
+	ctx, cancel := context.WithTimeout(qb.baseCtx, timeout)
 	qb.ctx = ctx
+	qb.cancelFunc = cancel
 	return qb
+}
+
+// WithDeadline 设置截止时间
+// 创建一个带截止时间的上下文，到达截止时间后查询将被取消
+func (qb *QueryBuilder) WithDeadline(deadline time.Time) *QueryBuilder {
+	// 如果之前有cancel函数，先调用它以释放资源
+	if qb.cancelFunc != nil {
+		qb.cancelFunc()
+	}
+	// 从基础上下文创建截止时间上下文，避免上下文链问题
+	ctx, cancel := context.WithDeadline(qb.baseCtx, deadline)
+	qb.ctx = ctx
+	qb.cancelFunc = cancel
+	return qb
+}
+
+// Cancel 取消当前查询的上下文
+// 如果设置了超时或截止时间，调用此方法可以提前取消
+func (qb *QueryBuilder) Cancel() {
+	if qb.cancelFunc != nil {
+		qb.cancelFunc()
+		qb.cancelFunc = nil
+	}
+}
+
+// GetContext 获取当前上下文
+func (qb *QueryBuilder) GetContext() context.Context {
+	return qb.ctx
 }
 
 // Find 根据条件查找（支持访问器处理）
@@ -2733,6 +2795,253 @@ func (qb *QueryBuilder) Exists() (bool, error) {
 		return false, err
 	}
 	return count > 0, nil
+}
+
+// executeQuery 使用当前上下文执行查询（内部辅助）
+// 执行前检查上下文状态，出错时识别取消/超时并包装为 TORM 错误
+func (qb *QueryBuilder) executeQuery(sqlStr string, args []interface{}) (*sql.Rows, error) {
+	// 检查上下文是否已取消
+	if err := qb.ctx.Err(); err != nil {
+		return nil, qb.wrapContextError(err, sqlStr, args)
+	}
+
+	var rows *sql.Rows
+	var err error
+
+	if qb.transaction != nil {
+		rows, err = qb.transaction.QueryContext(qb.ctx, sqlStr, args...)
+	} else if qb.connection != nil {
+		rows, err = qb.connection.QueryContext(qb.ctx, sqlStr, args...)
+	} else {
+		conn, connErr := qb.getConnection()
+		if connErr != nil {
+			return nil, connErr
+		}
+		rows, err = conn.QueryContext(qb.ctx, sqlStr, args...)
+	}
+
+	if err != nil {
+		return nil, qb.wrapContextError(err, sqlStr, args)
+	}
+
+	return rows, nil
+}
+
+// wrapContextError 包装上下文相关错误
+// 将context.Canceled和context.DeadlineExceeded转换为TORM错误
+func (qb *QueryBuilder) wrapContextError(err error, sqlStr string, args []interface{}) error {
+	if err == nil {
+		return nil
+	}
+
+	// 检查是否是上下文取消错误
+	if err == context.Canceled {
+		return NewError(ErrCodeCanceled, "query canceled").
+			WithSQL(sqlStr, args...).
+			WithContext("table", qb.tableName).
+			WithCause(err)
+	}
+
+	// 检查是否是超时错误
+	if err == context.DeadlineExceeded {
+		return NewError(ErrCodeTimeout, "query timeout").
+			WithSQL(sqlStr, args...).
+			WithContext("table", qb.tableName).
+			WithCause(err)
+	}
+
+	// 检查底层错误是否包含上下文错误
+	if qb.ctx.Err() == context.Canceled {
+		return NewError(ErrCodeCanceled, "query canceled").
+			WithSQL(sqlStr, args...).
+			WithContext("table", qb.tableName).
+			WithCause(err)
+	}
+
+	if qb.ctx.Err() == context.DeadlineExceeded {
+		return NewError(ErrCodeTimeout, "query timeout").
+			WithSQL(sqlStr, args...).
+			WithContext("table", qb.tableName).
+			WithCause(err)
+	}
+
+	// 返回原始错误
+	return err
+}
+
+// aggregateQuery 聚合查询辅助方法
+// 执行 SELECT FN(field) as result，返回原始值（无匹配记录时为 nil）
+func (qb *QueryBuilder) aggregateQuery(fn, field string) (interface{}, error) {
+	// 备份原始查询配置
+	originalSelect := qb.selectColumns
+	originalLimit := qb.limitCount
+	originalOffset := qb.offsetCount
+
+	qb.selectColumns = []string{fmt.Sprintf("%s(%s) as result", fn, field)}
+	qb.limitCount = 0
+	qb.offsetCount = 0
+
+	sqlStr, args := qb.buildSelectSQL()
+
+	// 恢复原始查询配置
+	qb.selectColumns = originalSelect
+	qb.limitCount = originalLimit
+	qb.offsetCount = originalOffset
+
+	var rows *sql.Rows
+	var err error
+
+	if qb.transaction != nil {
+		rows, err = qb.transaction.QueryContext(qb.ctx, sqlStr, args...)
+	} else {
+		conn, connErr := qb.getConnection()
+		if connErr != nil {
+			return nil, connErr
+		}
+		rows, err = conn.QueryContext(qb.ctx, sqlStr, args...)
+	}
+
+	if err != nil {
+		return nil, WrapError(err, ErrCodeQueryFailed, fmt.Sprintf("%s 聚合查询执行失败", fn)).
+			WithContext("field", field).
+			WithContext("table", qb.tableName)
+	}
+	defer rows.Close()
+
+	if !rows.Next() {
+		return nil, nil
+	}
+
+	var result interface{}
+	if err := rows.Scan(&result); err != nil {
+		return nil, err
+	}
+
+	return result, nil
+}
+
+// toFloat64 将数据库返回值转换为 float64
+func toFloat64(v interface{}) float64 {
+	switch n := v.(type) {
+	case nil:
+		return 0
+	case float64:
+		return n
+	case float32:
+		return float64(n)
+	case int64:
+		return float64(n)
+	case int:
+		return float64(n)
+	case int32:
+		return float64(n)
+	case []byte:
+		var f float64
+		if _, err := fmt.Sscanf(string(n), "%g", &f); err == nil {
+			return f
+		}
+		return 0
+	default:
+		return 0
+	}
+}
+
+// Sum 求和
+func (qb *QueryBuilder) Sum(field string) (float64, error) {
+	result, err := qb.aggregateQuery("SUM", field)
+	if err != nil {
+		return 0, err
+	}
+	return toFloat64(result), nil
+}
+
+// Avg 平均值
+func (qb *QueryBuilder) Avg(field string) (float64, error) {
+	result, err := qb.aggregateQuery("AVG", field)
+	if err != nil {
+		return 0, err
+	}
+	return toFloat64(result), nil
+}
+
+// Max 最大值
+func (qb *QueryBuilder) Max(field string) (interface{}, error) {
+	return qb.aggregateQuery("MAX", field)
+}
+
+// Min 最小值
+func (qb *QueryBuilder) Min(field string) (interface{}, error) {
+	return qb.aggregateQuery("MIN", field)
+}
+
+// Increment 字段自增（默认自增 1）
+func (qb *QueryBuilder) Increment(field string, amount ...int) (int64, error) {
+	return qb.incrementDecrement(field, "+", amount...)
+}
+
+// Decrement 字段自减（默认自减 1）
+func (qb *QueryBuilder) Decrement(field string, amount ...int) (int64, error) {
+	return qb.incrementDecrement(field, "-", amount...)
+}
+
+// incrementDecrement 自增/自减的公共实现
+func (qb *QueryBuilder) incrementDecrement(field, op string, amount ...int) (int64, error) {
+	delta := 1
+	if len(amount) > 0 {
+		delta = amount[0]
+	}
+
+	var sqlText strings.Builder
+	var args []interface{}
+	argIndex := 0
+
+	sqlText.WriteString(fmt.Sprintf("UPDATE %s SET %s = %s %s %d", qb.tableName, field, field, op, delta))
+
+	if len(qb.whereConditions) > 0 {
+		sqlText.WriteString(" WHERE ")
+		for i, where := range qb.whereConditions {
+			if i > 0 {
+				logic := where.Logic
+				if logic == "" {
+					logic = "AND"
+				}
+				sqlText.WriteString(" " + logic + " ")
+			}
+
+			if where.Raw != "" {
+				processedSQL := qb.processPlaceholders(where.Raw, argIndex)
+				sqlText.WriteString(processedSQL)
+				if len(where.Values) > 0 {
+					args = append(args, where.Values...)
+					argIndex += len(where.Values)
+				}
+			} else {
+				placeholder := qb.buildPlaceholder(argIndex)
+				sqlText.WriteString(fmt.Sprintf("%s %s %s", where.Column, where.Operator, placeholder))
+				args = append(args, where.Value)
+				argIndex++
+			}
+		}
+	}
+
+	var result sql.Result
+	var err error
+
+	if qb.transaction != nil {
+		result, err = qb.transaction.ExecContext(qb.ctx, sqlText.String(), args...)
+	} else {
+		conn, connErr := qb.getConnection()
+		if connErr != nil {
+			return 0, connErr
+		}
+		result, err = conn.ExecContext(qb.ctx, sqlText.String(), args...)
+	}
+
+	if err != nil {
+		return 0, WrapError(err, ErrCodeQueryFailed, "increment/decrement failed")
+	}
+
+	return result.RowsAffected()
 }
 
 // InsertBatch 批量插入数据
@@ -2781,9 +3090,12 @@ func (qb *QueryBuilder) InsertBatch(data []map[string]interface{}) (int64, error
 
 			// 根据数据库类型生成占位符
 			driverName := qb.getDriverName()
-			if driverName == "postgres" {
+			switch driverName {
+			case "postgres", "postgresql", "pq":
 				placeholders[j] = fmt.Sprintf("$%d", len(args))
-			} else {
+			case "sqlserver", "mssql":
+				placeholders[j] = fmt.Sprintf("@p%d", len(args))
+			default:
 				placeholders[j] = "?"
 			}
 		}
@@ -2792,14 +3104,40 @@ func (qb *QueryBuilder) InsertBatch(data []map[string]interface{}) (int64, error
 
 	sql.WriteString(strings.Join(valueParts, ", "))
 
+	// SQL Server 单条语句参数上限 2100，超出时自动分批执行
+	driverName := qb.getDriverName()
+	if (driverName == "sqlserver" || driverName == "mssql") && len(data) > 0 && len(args) > 2000 {
+		columnCount := len(columns)
+		if columnCount < 1 {
+			columnCount = 1
+		}
+		rowsPerBatch := 2000 / columnCount
+		if rowsPerBatch < 1 {
+			rowsPerBatch = 1
+		}
+		var total int64
+		for chunkStart := 0; chunkStart < len(data); chunkStart += rowsPerBatch {
+			chunkEnd := chunkStart + rowsPerBatch
+			if chunkEnd > len(data) {
+				chunkEnd = len(data)
+			}
+			n, err := qb.InsertBatch(data[chunkStart:chunkEnd])
+			if err != nil {
+				return total, err
+			}
+			total += n
+		}
+		return total, nil
+	}
+
 	// 执行插入
 	var result interface{}
 	var err error
 
 	if qb.transaction != nil {
-		result, err = qb.transaction.Exec(sql.String(), args...)
+		result, err = qb.transaction.ExecContext(qb.ctx, sql.String(), args...)
 	} else {
-		result, err = qb.connection.Exec(sql.String(), args...)
+		result, err = qb.connection.ExecContext(qb.ctx, sql.String(), args...)
 	}
 
 	if err != nil {
@@ -2836,9 +3174,11 @@ func (qb *QueryBuilder) ToSQL() (string, []interface{}, error) {
 func (qb *QueryBuilder) Clone() *QueryBuilder {
 	newBuilder := &QueryBuilder{
 		connection:       qb.connection,
+		connectionName:   qb.connectionName,
 		tableName:        qb.tableName,
 		model:            qb.model,
 		selectColumns:    make([]string, len(qb.selectColumns)),
+		selectRaws:       make([]QuerySelectRaw, len(qb.selectRaws)),
 		whereConditions:  make([]WhereCondition, len(qb.whereConditions)),
 		joinClauses:      make([]JoinClause, len(qb.joinClauses)),
 		orderByColumns:   make([]OrderByClause, len(qb.orderByColumns)),
@@ -2852,16 +3192,21 @@ func (qb *QueryBuilder) Clone() *QueryBuilder {
 		cacheTags:        make([]string, len(qb.cacheTags)),
 		cacheKey:         qb.cacheKey,
 		ctx:              qb.ctx,
+		baseCtx:          qb.baseCtx,
+		timeManager:      qb.timeManager,
+		timeFields:       make([]TimeFieldInfo, len(qb.timeFields)),
 	}
 
 	// 复制切片内容
 	copy(newBuilder.selectColumns, qb.selectColumns)
+	copy(newBuilder.selectRaws, qb.selectRaws)
 	copy(newBuilder.whereConditions, qb.whereConditions)
 	copy(newBuilder.joinClauses, qb.joinClauses)
 	copy(newBuilder.orderByColumns, qb.orderByColumns)
 	copy(newBuilder.groupByColumns, qb.groupByColumns)
 	copy(newBuilder.havingConditions, qb.havingConditions)
 	copy(newBuilder.cacheTags, qb.cacheTags)
+	copy(newBuilder.timeFields, qb.timeFields)
 
 	return newBuilder
 }
@@ -2884,20 +3229,6 @@ func (qb *QueryBuilder) applyAccessors(data []map[string]interface{}) []map[stri
 func (qb *QueryBuilder) WithModel(model interface{}) *QueryBuilder {
 	qb.model = model
 	return qb
-}
-
-// InsertModel 插入模型实例
-func (qb *QueryBuilder) InsertModel(model interface{}) (int64, error) {
-	// 这里需要将模型转换为map[string]interface{}
-	// 暂时返回错误，需要反射处理
-	return 0, fmt.Errorf("InsertModel not implemented yet")
-}
-
-// UpdateModel 更新模型实例
-func (qb *QueryBuilder) UpdateModel(model interface{}) (int64, error) {
-	// 这里需要将模型转换为map[string]interface{}
-	// 暂时返回错误，需要反射处理
-	return 0, fmt.Errorf("UpdateModel not implemented yet")
 }
 
 // validateTableName 验证表名
@@ -3174,11 +3505,4 @@ func (qb *QueryBuilder) escapeValue(value interface{}) string {
 		return "SAFE_VALUE"
 	}
 	return str
-}
-
-// FindModel 查找并填充模型
-func (qb *QueryBuilder) FindModel(id interface{}, model interface{}) error {
-	// 这里需要将查询结果填充到模型中
-	// 暂时返回错误，需要反射处理
-	return fmt.Errorf("FindModel not implemented yet")
 }

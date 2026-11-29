@@ -92,15 +92,8 @@ func NewBaseRelation(parent *BaseModel, related reflect.Type, foreignKey, localK
 
 // NewBaseRelationWithTable 创建带自定义表名的基础关联
 func NewBaseRelationWithTable(parent *BaseModel, related reflect.Type, tableName, foreignKey, localKey string) *BaseRelation {
-	query, err := db.NewQueryBuilder(parent.GetConnection())
-	if err != nil {
-		// 如果创建失败，使用默认连接
-		query, _ = db.NewQueryBuilder("default")
-	}
-
-	if query != nil {
-		query = query.From(tableName)
-	}
+	query := db.NewQueryBuilder(parent.GetConnection())
+	query = query.From(tableName)
 
 	return &BaseRelation{
 		parent:       parent,
@@ -252,10 +245,7 @@ func (h *HasOne) EagerLoad(models []map[string]interface{}, relation string) ([]
 	}
 
 	// 查询关联数据
-	query, err := db.NewQueryBuilder(h.parent.GetConnection())
-	if err != nil {
-		return nil, fmt.Errorf("创建查询构建器失败: %w", err)
-	}
+	query := db.NewQueryBuilder(h.parent.GetConnection())
 
 	relatedData, err := query.From(h.relatedTable).WhereIn(h.foreignKey, localKeys).GetRaw()
 	if err != nil {
@@ -394,10 +384,7 @@ func (h *HasMany) EagerLoad(models []map[string]interface{}, relation string) ([
 	}
 
 	// 查询关联数据
-	query, err := db.NewQueryBuilder(h.parent.GetConnection())
-	if err != nil {
-		return nil, fmt.Errorf("创建查询构建器失败: %w", err)
-	}
+	query := db.NewQueryBuilder(h.parent.GetConnection())
 
 	relatedData, err := query.From(h.relatedTable).WhereIn(h.foreignKey, localKeys).GetRaw()
 	if err != nil {
@@ -524,10 +511,7 @@ func (b *BelongsTo) EagerLoad(models []map[string]interface{}, relation string) 
 	}
 
 	// 查询关联数据
-	query, err := db.NewQueryBuilder(b.parent.GetConnection())
-	if err != nil {
-		return nil, fmt.Errorf("创建查询构建器失败: %w", err)
-	}
+	query := db.NewQueryBuilder(b.parent.GetConnection())
 
 	relatedData, err := query.From(b.relatedTable).WhereIn(b.localKey, foreignKeys).GetRaw()
 	if err != nil {
@@ -574,10 +558,10 @@ type BelongsToMany struct {
 // NewBelongsToMany 创建多对多关联
 func NewBelongsToMany(parent *BaseModel, related reflect.Type, pivotTable, foreignKey, localKey string) *BelongsToMany {
 	if foreignKey == "" {
-		foreignKey = getDefaultForeignKey(getTableNameFromType(related))
+		foreignKey = getDefaultForeignKey(parent.GetTableName())
 	}
 	if localKey == "" {
-		localKey = getDefaultForeignKey(parent.GetTableName())
+		localKey = getDefaultForeignKey(getTableNameFromType(related))
 	}
 	if pivotTable == "" {
 		// 默认中间表名：两个表名按字母顺序组合
@@ -595,18 +579,18 @@ func NewBelongsToMany(parent *BaseModel, related reflect.Type, pivotTable, forei
 	return &BelongsToMany{
 		BaseRelation:    baseRelation,
 		pivotTable:      pivotTable,
-		pivotForeignKey: foreignKey,
-		pivotLocalKey:   localKey,
+		pivotForeignKey: localKey,
+		pivotLocalKey:   foreignKey,
 	}
 }
 
 // NewBelongsToManyWithTable 创建带自定义表名的多对多关联
 func NewBelongsToManyWithTable(parent *BaseModel, related reflect.Type, tableName, pivotTable, foreignKey, localKey string) *BelongsToMany {
 	if foreignKey == "" {
-		foreignKey = getDefaultForeignKey(tableName)
+		foreignKey = getDefaultForeignKey(parent.GetTableName())
 	}
 	if localKey == "" {
-		localKey = getDefaultForeignKey(parent.GetTableName())
+		localKey = getDefaultForeignKey(tableName)
 	}
 	if pivotTable == "" {
 		// 默认中间表名：两个表名按字母顺序组合
@@ -624,8 +608,8 @@ func NewBelongsToManyWithTable(parent *BaseModel, related reflect.Type, tableNam
 	return &BelongsToMany{
 		BaseRelation:    baseRelation,
 		pivotTable:      pivotTable,
-		pivotForeignKey: foreignKey,
-		pivotLocalKey:   localKey,
+		pivotForeignKey: localKey,
+		pivotLocalKey:   foreignKey,
 	}
 }
 
@@ -653,8 +637,16 @@ func (b *BelongsToMany) Get() ([]map[string]interface{}, error) {
 		return []map[string]interface{}{}, nil
 	}
 
+	// 在克隆的查询上构建，保证同一关联对象可重复查询
+	var q *db.QueryBuilder
+	if b.query != nil {
+		q = b.query.Clone()
+	} else {
+		q = db.NewQueryBuilder(b.parent.GetConnection())
+	}
+
 	// 构建多对多查询
-	return b.query.
+	return q.
 		Join(b.pivotTable, fmt.Sprintf("%s.%s", b.relatedTable, "id"), "=", fmt.Sprintf("%s.%s", b.pivotTable, b.pivotForeignKey)).
 		Where(fmt.Sprintf("%s.%s", b.pivotTable, b.pivotLocalKey), "=", localValue).
 		Select(fmt.Sprintf("%s.*", b.relatedTable)).
@@ -692,12 +684,9 @@ func (b *BelongsToMany) Attach(relatedID interface{}) error {
 		return fmt.Errorf("主键值为空")
 	}
 
-	query, err := db.NewQueryBuilder(b.parent.GetConnection())
-	if err != nil {
-		return fmt.Errorf("创建查询构建器失败: %w", err)
-	}
+	query := db.NewQueryBuilder(b.parent.GetConnection())
 
-	_, err = query.From(b.pivotTable).Insert(map[string]interface{}{
+	_, err := query.From(b.pivotTable).Insert(map[string]interface{}{
 		b.pivotLocalKey:   localValue,
 		b.pivotForeignKey: relatedID,
 	})
@@ -712,12 +701,9 @@ func (b *BelongsToMany) Detach(relatedID interface{}) error {
 		return fmt.Errorf("主键值为空")
 	}
 
-	query, err := db.NewQueryBuilder(b.parent.GetConnection())
-	if err != nil {
-		return fmt.Errorf("创建查询构建器失败: %w", err)
-	}
+	query := db.NewQueryBuilder(b.parent.GetConnection())
 
-	_, err = query.From(b.pivotTable).
+	_, err := query.From(b.pivotTable).
 		Where(b.pivotLocalKey, "=", localValue).
 		Where(b.pivotForeignKey, "=", relatedID).
 		Delete()
@@ -732,13 +718,10 @@ func (b *BelongsToMany) Sync(relatedIDs []interface{}) error {
 		return fmt.Errorf("主键值为空")
 	}
 
-	query, err := db.NewQueryBuilder(b.parent.GetConnection())
-	if err != nil {
-		return fmt.Errorf("创建查询构建器失败: %w", err)
-	}
+	query := db.NewQueryBuilder(b.parent.GetConnection())
 
 	// 删除现有关联
-	_, err = query.From(b.pivotTable).
+	_, err := query.From(b.pivotTable).
 		Where(b.pivotLocalKey, "=", localValue).
 		Delete()
 	if err != nil {
@@ -747,7 +730,7 @@ func (b *BelongsToMany) Sync(relatedIDs []interface{}) error {
 
 	// 添加新关联
 	for _, relatedID := range relatedIDs {
-		newQuery, _ := db.NewQueryBuilder(b.parent.GetConnection())
+		newQuery := db.NewQueryBuilder(b.parent.GetConnection())
 		_, err = newQuery.From(b.pivotTable).Insert(map[string]interface{}{
 			b.pivotLocalKey:   localValue,
 			b.pivotForeignKey: relatedID,
@@ -785,10 +768,7 @@ func (b *BelongsToMany) EagerLoad(models []map[string]interface{}, relation stri
 	}
 
 	// 查询中间表数据
-	pivotQuery, err := db.NewQueryBuilder(b.parent.GetConnection())
-	if err != nil {
-		return nil, fmt.Errorf("创建查询构建器失败: %w", err)
-	}
+	pivotQuery := db.NewQueryBuilder(b.parent.GetConnection())
 
 	pivotData, err := pivotQuery.From(b.pivotTable).WhereIn(b.pivotLocalKey, localKeys).GetRaw()
 	if err != nil {
@@ -821,10 +801,7 @@ func (b *BelongsToMany) EagerLoad(models []map[string]interface{}, relation stri
 	}
 
 	// 查询关联模型数据
-	relatedQuery, err := db.NewQueryBuilder(b.parent.GetConnection())
-	if err != nil {
-		return nil, fmt.Errorf("创建查询构建器失败: %w", err)
-	}
+	relatedQuery := db.NewQueryBuilder(b.parent.GetConnection())
 
 	relatedData, err := relatedQuery.From(b.relatedTable).WhereIn("id", relatedIDs).GetRaw()
 	if err != nil {

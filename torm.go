@@ -44,12 +44,12 @@ type (
 // =============================================================================
 
 type (
-	// Connection 数据库连接
+	// Connection 数据库连接接口
 	Connection = db.Connection
-	// ConnectionInterface 数据库连接接口
-	ConnectionInterface = db.ConnectionInterface
-	// TransactionInterface 事务接口
-	TransactionInterface = db.TransactionInterface
+	// ConnectionInterface 数据库连接接口（兼容别名，等价于 Connection）
+	ConnectionInterface = db.Connection
+	// TransactionInterface 事务接口（兼容别名，等价于 TxInterface）
+	TransactionInterface = db.TxInterface
 	// ConnectionStats 连接统计信息
 	ConnectionStats = db.ConnectionStats
 )
@@ -63,8 +63,8 @@ type (
 	QueryBuilder = db.QueryBuilder
 	// QueryInterface 查询接口
 	QueryInterface = db.QueryInterface
-	// BuilderInterface SQL构建器接口
-	BuilderInterface = db.BuilderInterface
+	// Builder SQL构建器接口（兼容别名，等价于 db.Builder）
+	BuilderInterface = db.Builder
 )
 
 // =============================================================================
@@ -369,6 +369,8 @@ var (
 	NewMigration    = migration.NewMigration
 	NewMigrator     = migration.NewMigrator
 	NewAutoMigrator = migration.NewAutoMigrator
+	AutoMigrate     = model.AutoMigrate
+	AutoMigrateOn   = model.AutoMigrateOn
 )
 
 // =============================================================================
@@ -397,12 +399,13 @@ var (
 // =============================================================================
 
 var (
-	NewError        = db.NewError
-	NewErrorf       = db.NewErrorf
-	WrapError       = db.WrapError
-	IsQueryError    = db.IsQueryError
-	IsModelError    = db.IsModelError
-	IsNotFoundError = db.IsNotFoundError
+	NewError         = db.NewError
+	NewErrorf        = db.NewErrorf
+	WrapError        = db.WrapError
+	IsQueryError     = db.IsQueryError
+	IsModelError     = db.IsModelError
+	IsNotFoundError  = db.IsNotFoundError
+	IsDuplicateError = db.IsDuplicateError
 )
 
 // =============================================================================

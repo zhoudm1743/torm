@@ -1,0 +1,56 @@
+# TORM 多数据库端到端测试环境
+#
+# 一键启动三个数据库（与 e2e/main.go 中的连接预设一致）：
+#
+#	docker compose -f docker/e2e-compose.yml up -d
+#	go run ./e2e -driver all
+#
+# 说明：MySQL / PostgreSQL 的密码与端口兼容本机已有的 gofast-* 容器，
+# 若端口被占用请先停止旧容器。
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: torm-mysql
+    environment:
+      MYSQL_DATABASE: gofast_test
+      MYSQL_ROOT_PASSWORD: root123456
+      MYSQL_USER: gofast
+      MYSQL_PASSWORD: gofast123
+    ports:
+      - "3306:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-ugofast", "-pgofast123"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: torm-postgres
+    environment:
+      POSTGRES_USER: gofast
+      POSTGRES_PASSWORD: gofast123
+      POSTGRES_DB: gofast_test
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gofast -d gofast_test"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: torm-sqlserver
+    environment:
+      ACCEPT_EULA: "Y"
+      SA_PASSWORD: "YourStrong!Passw0rd"
+    ports:
+      - "1433:1433"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'YourStrong!Passw0rd' -C -Q 'SELECT 1' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s

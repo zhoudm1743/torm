@@ -24,17 +24,17 @@ func NewTimeFieldManager() *TimeFieldManager {
 
 // TimeFieldInfo 时间字段信息
 type TimeFieldInfo struct {
-	FieldName    string      // 字段名
-	ColumnName   string      // 数据库列名
+	FieldName    string       // 字段名
+	ColumnName   string       // 数据库列名
 	FieldType    reflect.Type // 字段类型
-	IsCreateTime bool        // 是否为创建时间字段
-	IsUpdateTime bool        // 是否为更新时间字段
+	IsCreateTime bool         // 是否为创建时间字段
+	IsUpdateTime bool         // 是否为更新时间字段
 }
 
 // AnalyzeModelTimeFields 分析模型的时间字段
 func (tfm *TimeFieldManager) AnalyzeModelTimeFields(modelInstance interface{}) []TimeFieldInfo {
 	var timeFields []TimeFieldInfo
-	
+
 	if modelInstance == nil {
 		return timeFields
 	}
@@ -46,7 +46,7 @@ func (tfm *TimeFieldManager) AnalyzeModelTimeFields(modelInstance interface{}) [
 
 	for i := 0; i < modelType.NumField(); i++ {
 		field := modelType.Field(i)
-		
+
 		// 跳过嵌入的BaseModel字段
 		if field.Type.Name() == "BaseModel" || field.Anonymous {
 			continue
@@ -65,7 +65,7 @@ func (tfm *TimeFieldManager) AnalyzeModelTimeFields(modelInstance interface{}) [
 func (tfm *TimeFieldManager) analyzeField(field reflect.StructField) *TimeFieldInfo {
 	// 检查是否为时间字段
 	isCreateTime, isUpdateTime := tfm.checkTimeFieldTags(field)
-	
+
 	if !isCreateTime && !isUpdateTime {
 		return nil
 	}
@@ -76,7 +76,7 @@ func (tfm *TimeFieldManager) analyzeField(field reflect.StructField) *TimeFieldI
 	}
 
 	columnName := tfm.getColumnNameFromField(field)
-	
+
 	return &TimeFieldInfo{
 		FieldName:    field.Name,
 		ColumnName:   columnName,
@@ -93,13 +93,13 @@ func (tfm *TimeFieldManager) checkTimeFieldTags(field reflect.StructField) (isCr
 		parts := strings.Split(tormTag, ",")
 		for _, part := range parts {
 			part = strings.TrimSpace(strings.ToLower(part))
-			
+
 			// 检查创建时间标记
 			if tfm.isCreateTimeTag(part) {
 				isCreateTime = true
 			}
-			
-			// 检查更新时间标记  
+
+			// 检查更新时间标记
 			if tfm.isUpdateTimeTag(part) {
 				isUpdateTime = true
 			}
@@ -136,7 +136,7 @@ func (tfm *TimeFieldManager) isCreateTimeTag(tag string) bool {
 		"auto_create_time", "create_time", "created_at", "auto_created_at",
 		"autocreate_time", "autocreatetime", "auto_create", "autocreate",
 	}
-	
+
 	for _, createTag := range createTimeTags {
 		if tag == createTag {
 			return true
@@ -151,7 +151,7 @@ func (tfm *TimeFieldManager) isUpdateTimeTag(tag string) bool {
 		"auto_update_time", "update_time", "updated_at", "auto_updated_at",
 		"autoupdate_time", "autoupdatetime", "auto_update", "autoupdate",
 	}
-	
+
 	for _, updateTag := range updateTimeTags {
 		if tag == updateTag {
 			return true
@@ -234,7 +234,7 @@ func (tfm *TimeFieldManager) ProcessInsertData(data map[string]interface{}, time
 				result[fieldInfo.ColumnName] = tfm.convertToFieldType(now, fieldInfo.FieldType)
 			}
 		}
-		
+
 		if fieldInfo.IsUpdateTime {
 			// 对于更新时间字段，在插入时也设置当前时间
 			result[fieldInfo.ColumnName] = tfm.convertToFieldType(now, fieldInfo.FieldType)
@@ -432,7 +432,7 @@ func (tfm *TimeFieldManager) toSnakeCase(str string) string {
 			// 1. 不是第一个字符
 			// 2. 前一个字符是小写字母，或者
 			// 3. 当前字符后面跟着小写字母（处理连续大写的情况）
-			if i > 0 && ((runes[i-1] >= 'a' && runes[i-1] <= 'z') || 
+			if i > 0 && ((runes[i-1] >= 'a' && runes[i-1] <= 'z') ||
 				(i+1 < len(runes) && runes[i+1] >= 'a' && runes[i+1] <= 'z')) {
 				result.WriteRune('_')
 			}
@@ -441,6 +441,6 @@ func (tfm *TimeFieldManager) toSnakeCase(str string) string {
 			result.WriteRune(r)
 		}
 	}
-	
+
 	return result.String()
 }

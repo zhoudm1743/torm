@@ -213,6 +213,8 @@ func (c *ReadWriteSplitConnection) createConnection(config *Config) (Connection,
 		return NewPostgreSQLConnection(config, c.logger)
 	case "sqlite":
 		return NewSQLiteConnection(config, c.logger)
+	case "sqlserver", "mssql":
+		return NewSQLServerConnection(config, c.logger)
 	default:
 		return nil, NewErrorf(ErrCodeDriverNotSupported, "unsupported driver: %s", config.Driver)
 	}

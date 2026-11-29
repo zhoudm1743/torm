@@ -200,6 +200,8 @@ func (m *DbManager) createConnection(name string) (Connection, error) {
 			conn, err = NewPostgreSQLConnection(config, m.logger)
 		case "sqlite":
 			conn, err = NewSQLiteConnection(config, m.logger)
+		case "sqlserver", "mssql":
+			conn, err = NewSQLServerConnection(config, m.logger)
 		default:
 			return nil, NewErrorf(ErrCodeDriverNotSupported, "unsupported driver: %s", config.Driver)
 		}
@@ -302,19 +304,16 @@ func (m *DbManager) GetLogger() LoggerInterface {
 }
 
 // Table 创建表查询构建器
-func (m *DbManager) Table(name string, connection ...string) (*QueryBuilder, error) {
+func (m *DbManager) Table(name string, connection ...string) *QueryBuilder {
 	connName := "default"
 	if len(connection) > 0 {
 		connName = connection[0]
 	}
 
-	builder, err := NewQueryBuilder(connName)
-	if err != nil {
-		return nil, err
-	}
+	builder := NewQueryBuilder(connName)
 
 	builder.tableName = name
-	return builder, nil
+	return builder
 }
 
 // EnableHealthCheck 启用健康检查
@@ -821,7 +820,7 @@ func DB(name ...string) (Connection, error) {
 }
 
 // Table 创建表查询构建器（便捷函数）
-func Table(tableName string, connectionName ...string) (*QueryBuilder, error) {
+func Table(tableName string, connectionName ...string) *QueryBuilder {
 	return DefaultManager().Table(tableName, connectionName...)
 }
 

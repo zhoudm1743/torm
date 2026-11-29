@@ -26,8 +26,12 @@ func TestProperty1_SQLGenerationRoundTrip(t *testing.T) {
 				return true // Skip empty inputs
 			}
 
-			q := NewQuery(nil).Table(table).Select(fields...)
-			sql, _ := q.ToSQL()
+			fieldList := make([]interface{}, len(fields))
+			for i, f := range fields {
+				fieldList[i] = f
+			}
+			q := NewQueryBuilder("").From(table).Select(fieldList...)
+			sql, _, _ := q.ToSQL()
 
 			// Should start with SELECT
 			if !strings.HasPrefix(strings.ToUpper(sql), "SELECT") {
@@ -61,8 +65,8 @@ func TestProperty1_SQLGenerationRoundTrip(t *testing.T) {
 				return true
 			}
 
-			q := NewQuery(nil).Table(table).Distinct()
-			sql, _ := q.ToSQL()
+			q := NewQueryBuilder("").From(table).Distinct()
+			sql, _, _ := q.ToSQL()
 
 			// Should contain DISTINCT
 			if !strings.Contains(strings.ToUpper(sql), "DISTINCT") {
@@ -81,8 +85,8 @@ func TestProperty1_SQLGenerationRoundTrip(t *testing.T) {
 				return true
 			}
 
-			q := NewQuery(nil).Table(table).Where(field, "=", value)
-			sql, args := q.ToSQL()
+			q := NewQueryBuilder("").From(table).Where(field, "=", value)
+			sql, args, _ := q.ToSQL()
 
 			// Should contain WHERE
 			if !strings.Contains(strings.ToUpper(sql), "WHERE") {
@@ -115,10 +119,10 @@ func TestProperty1_SQLGenerationRoundTrip(t *testing.T) {
 				return true
 			}
 
-			q := NewQuery(nil).Table(table).
+			q := NewQueryBuilder("").From(table).
 				Where(field1, "=", "val1").
 				OrWhere(field2, "=", "val2")
-			sql, args := q.ToSQL()
+			sql, args, _ := q.ToSQL()
 
 			// Should contain WHERE
 			if !strings.Contains(strings.ToUpper(sql), "WHERE") {
@@ -152,8 +156,8 @@ func TestProperty1_SQLGenerationRoundTrip(t *testing.T) {
 				values[i] = i
 			}
 
-			q := NewQuery(nil).Table(table).WhereIn(field, values)
-			sql, args := q.ToSQL()
+			q := NewQueryBuilder("").From(table).WhereIn(field, values)
+			sql, args, _ := q.ToSQL()
 
 			// Should contain IN
 			if !strings.Contains(strings.ToUpper(sql), " IN ") {
@@ -178,8 +182,8 @@ func TestProperty1_SQLGenerationRoundTrip(t *testing.T) {
 				return true
 			}
 
-			q := NewQuery(nil).Table(table).WhereBetween(field, min, max)
-			sql, args := q.ToSQL()
+			q := NewQueryBuilder("").From(table).WhereBetween(field, []interface{}{min, max})
+			sql, args, _ := q.ToSQL()
 
 			// Should contain BETWEEN
 			if !strings.Contains(strings.ToUpper(sql), "BETWEEN") {
@@ -205,8 +209,8 @@ func TestProperty1_SQLGenerationRoundTrip(t *testing.T) {
 				return true
 			}
 
-			q := NewQuery(nil).Table(table).WhereNull(field)
-			sql, _ := q.ToSQL()
+			q := NewQueryBuilder("").From(table).WhereNull(field)
+			sql, _, _ := q.ToSQL()
 
 			// Should contain IS NULL
 			if !strings.Contains(strings.ToUpper(sql), "IS NULL") {
@@ -226,8 +230,8 @@ func TestProperty1_SQLGenerationRoundTrip(t *testing.T) {
 				return true
 			}
 
-			q := NewQuery(nil).Table(table1).Join(table2, condition)
-			sql, _ := q.ToSQL()
+			q := NewQueryBuilder("").From(table1).Join(table2, condition)
+			sql, _, _ := q.ToSQL()
 
 			// Should contain JOIN
 			if !strings.Contains(strings.ToUpper(sql), "JOIN") {
@@ -252,8 +256,8 @@ func TestProperty1_SQLGenerationRoundTrip(t *testing.T) {
 				return true
 			}
 
-			q := NewQuery(nil).Table(table1).LeftJoin(table2, condition)
-			sql, _ := q.ToSQL()
+			q := NewQueryBuilder("").From(table1).LeftJoin(table2, condition)
+			sql, _, _ := q.ToSQL()
 
 			// Should contain LEFT JOIN
 			if !strings.Contains(strings.ToUpper(sql), "LEFT JOIN") {
@@ -279,8 +283,8 @@ func TestProperty1_SQLGenerationRoundTrip(t *testing.T) {
 				dir = "DESC"
 			}
 
-			q := NewQuery(nil).Table(table).OrderBy(field, dir)
-			sql, _ := q.ToSQL()
+			q := NewQueryBuilder("").From(table).OrderBy(field, dir)
+			sql, _, _ := q.ToSQL()
 
 			// Should contain ORDER BY
 			if !strings.Contains(strings.ToUpper(sql), "ORDER BY") {
@@ -305,8 +309,8 @@ func TestProperty1_SQLGenerationRoundTrip(t *testing.T) {
 				return true
 			}
 
-			q := NewQuery(nil).Table(table).GroupBy(fields...)
-			sql, _ := q.ToSQL()
+			q := NewQueryBuilder("").From(table).GroupBy(fields...)
+			sql, _, _ := q.ToSQL()
 
 			// Should contain GROUP BY
 			if !strings.Contains(strings.ToUpper(sql), "GROUP BY") {
@@ -332,8 +336,8 @@ func TestProperty1_SQLGenerationRoundTrip(t *testing.T) {
 				return true
 			}
 
-			q := NewQuery(nil).Table(table).GroupBy(field).Having("COUNT(*) > ?", 5)
-			sql, args := q.ToSQL()
+			q := NewQueryBuilder("").From(table).GroupBy(field).Having("COUNT(*) > ?", 5)
+			sql, args, _ := q.ToSQL()
 
 			// Should contain HAVING
 			if !strings.Contains(strings.ToUpper(sql), "HAVING") {
@@ -357,8 +361,8 @@ func TestProperty1_SQLGenerationRoundTrip(t *testing.T) {
 				return true
 			}
 
-			q := NewQuery(nil).Table(table).Limit(limit)
-			sql, _ := q.ToSQL()
+			q := NewQueryBuilder("").From(table).Limit(limit)
+			sql, _, _ := q.ToSQL()
 
 			// Should contain LIMIT
 			if !strings.Contains(strings.ToUpper(sql), "LIMIT") {
@@ -378,8 +382,8 @@ func TestProperty1_SQLGenerationRoundTrip(t *testing.T) {
 				return true // Skip when offset is 0 since OFFSET 0 is not generated
 			}
 
-			q := NewQuery(nil).Table(table).Limit(limit).Offset(offset)
-			sql, _ := q.ToSQL()
+			q := NewQueryBuilder("").From(table).Limit(limit).Offset(offset)
+			sql, _, _ := q.ToSQL()
 
 			// Should contain OFFSET when offset > 0
 			if !strings.Contains(strings.ToUpper(sql), "OFFSET") {
@@ -400,8 +404,8 @@ func TestProperty1_SQLGenerationRoundTrip(t *testing.T) {
 				return true
 			}
 
-			q := NewQuery(nil).Table(table).Page(page, perPage)
-			sql, _ := q.ToSQL()
+			q := NewQueryBuilder("").From(table).Page(page, perPage)
+			sql, _, _ := q.ToSQL()
 
 			// Should contain LIMIT
 			if !strings.Contains(strings.ToUpper(sql), "LIMIT") {
@@ -426,8 +430,8 @@ func TestProperty1_SQLGenerationRoundTrip(t *testing.T) {
 				return true
 			}
 
-			q := NewQuery(nil).
-				Table(table).
+			q := NewQueryBuilder("").
+				From(table).
 				Select(field, "id").
 				Distinct().
 				Where(field, "=", "value").
@@ -435,7 +439,7 @@ func TestProperty1_SQLGenerationRoundTrip(t *testing.T) {
 				Limit(10).
 				Offset(5)
 
-			sql, args := q.ToSQL()
+			sql, args, _ := q.ToSQL()
 
 			// Should contain all expected clauses
 			upperSQL := strings.ToUpper(sql)
@@ -478,14 +482,14 @@ func TestProperty1_SQLGenerationRoundTrip(t *testing.T) {
 				return true
 			}
 
-			q1 := NewQuery(nil).Table(table).Where(field, "=", "val1")
+			q1 := NewQueryBuilder("").From(table).Where(field, "=", "val1")
 			q2 := q1.Clone()
 
 			// Modify q2
 			q2.Where("other_field", "=", "val2")
 
-			sql1, args1 := q1.ToSQL()
-			sql2, args2 := q2.ToSQL()
+			sql1, args1, _ := q1.ToSQL()
+			sql2, args2, _ := q2.ToSQL()
 
 			// q1 should have 1 WHERE condition
 			if len(args1) != 1 {

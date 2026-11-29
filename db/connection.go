@@ -72,6 +72,10 @@ type TxInterface interface {
 	GetTx() *sql.Tx
 }
 
+// TransactionInterface 事务接口的兼容别名
+// 旧代码若使用 db.TransactionInterface / torm.TransactionInterface 仍可编译
+type TransactionInterface = TxInterface
+
 // ConnFieldInfo 字段信息（用于连接层）
 type ConnFieldInfo struct {
 	Name       string      // 字段名

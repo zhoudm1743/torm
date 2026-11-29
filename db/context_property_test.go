@@ -28,7 +28,7 @@ func TestProperty14_ContextCancellation(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			q := NewQuery(nil).Table(table).WithContext(ctx)
+			q := NewQueryBuilder("").From(table).WithContext(ctx)
 
 			// Context should be set
 			return q.GetContext() == ctx
@@ -44,7 +44,7 @@ func TestProperty14_ContextCancellation(t *testing.T) {
 			}
 
 			timeout := time.Duration(timeoutMs) * time.Millisecond
-			q := NewQuery(nil).Table(table).WithTimeout(timeout)
+			q := NewQueryBuilder("").From(table).WithTimeout(timeout)
 
 			// Context should have a deadline
 			ctx := q.GetContext()
@@ -76,7 +76,7 @@ func TestProperty14_ContextCancellation(t *testing.T) {
 			}
 
 			deadline := time.Now().Add(time.Duration(offsetMs) * time.Millisecond)
-			q := NewQuery(nil).Table(table).WithDeadline(deadline)
+			q := NewQueryBuilder("").From(table).WithDeadline(deadline)
 
 			// Context should have a deadline
 			ctx := q.GetContext()
@@ -105,7 +105,7 @@ func TestProperty14_ContextCancellation(t *testing.T) {
 				return true
 			}
 
-			q := NewQuery(nil).Table(table).WithTimeout(5 * time.Second)
+			q := NewQueryBuilder("").From(table).WithTimeout(5 * time.Second)
 			ctx := q.GetContext()
 
 			// Context should not be canceled yet
@@ -132,7 +132,7 @@ func TestProperty14_ContextCancellation(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel() // Cancel immediately
 
-			q := NewQuery(nil).Table(table).WithContext(ctx)
+			q := NewQueryBuilder("").From(table).WithContext(ctx)
 
 			// Execute query should return canceled error
 			_, err := q.executeQuery("SELECT 1", nil)
@@ -159,7 +159,7 @@ func TestProperty14_ContextCancellation(t *testing.T) {
 			defer cancel()
 			time.Sleep(10 * time.Millisecond) // Ensure timeout
 
-			q := NewQuery(nil).Table(table).WithContext(ctx)
+			q := NewQueryBuilder("").From(table).WithContext(ctx)
 
 			// Execute query should return timeout error
 			_, err := q.executeQuery("SELECT 1", nil)
@@ -181,7 +181,7 @@ func TestProperty14_ContextCancellation(t *testing.T) {
 				return true
 			}
 
-			q1 := NewQuery(nil).Table(table).WithTimeout(5 * time.Second)
+			q1 := NewQueryBuilder("").From(table).WithTimeout(5 * time.Second)
 			q2 := q1.Clone()
 
 			// Cancel q1
@@ -212,7 +212,7 @@ func TestProperty14_ContextCancellation(t *testing.T) {
 				return true
 			}
 
-			q := NewQuery(nil).Table(table)
+			q := NewQueryBuilder("").From(table)
 
 			// Set timeout first time
 			q.WithTimeout(1 * time.Second)
@@ -252,7 +252,7 @@ func TestProperty14_ContextCancellation(t *testing.T) {
 				return true
 			}
 
-			q := NewQuery(nil).Table(table)
+			q := NewQueryBuilder("").From(table)
 
 			// Set timeout first
 			q.WithTimeout(1 * time.Second)
@@ -284,7 +284,7 @@ func TestProperty14_ContextCancellation(t *testing.T) {
 				return true
 			}
 
-			q := NewQuery(nil).Table(table)
+			q := NewQueryBuilder("").From(table)
 
 			// Test context.Canceled
 			canceledErr := q.wrapContextError(context.Canceled, "SELECT 1", nil)

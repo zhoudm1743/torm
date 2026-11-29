@@ -45,7 +45,7 @@ func setupPaginationTestTable(conn Connection, tableName string) error {
 // insertPaginationTestData inserts test data for pagination tests
 func insertPaginationTestData(conn Connection, tableName string, count int) error {
 	for i := 0; i < count; i++ {
-		q := NewQuery(conn).Table(tableName)
+		q := NewQueryBuilder("").WithConnection(conn).From(tableName)
 		_, err := q.Insert(map[string]interface{}{
 			"name":  fmt.Sprintf("item_%d", i),
 			"value": i,
@@ -108,7 +108,7 @@ func TestProperty8_PaginationCompleteness(t *testing.T) {
 			}
 
 			// Test pagination
-			q := NewQuery(conn).Table(tableName).OrderBy("id", "ASC")
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName).OrderBy("id", "ASC")
 			paginator, err := q.Paginate(1, perPage)
 			if err != nil {
 				t.Logf("Paginate failed: %v", err)
@@ -179,7 +179,7 @@ func TestProperty8_PaginationCompleteness(t *testing.T) {
 			expectedLastPage := (totalRecords + perPage - 1) / perPage
 
 			for page := 1; page <= expectedLastPage; page++ {
-				q := NewQuery(conn).Table(tableName).OrderBy("id", "ASC")
+				q := NewQueryBuilder("").WithConnection(conn).From(tableName).OrderBy("id", "ASC")
 				paginator, err := q.Paginate(page, perPage)
 				if err != nil {
 					t.Logf("Paginate failed on page %d: %v", page, err)
@@ -229,8 +229,8 @@ func TestProperty8_PaginationCompleteness(t *testing.T) {
 
 			// Test each page
 			for page := 1; page <= expectedLastPage; page++ {
-				q := NewQuery(conn).Table(tableName).OrderBy("id", "ASC")
-				simplePaginator, err := q.SimplePaginate(page, perPage)
+				q := NewQueryBuilder("").WithConnection(conn).From(tableName).OrderBy("id", "ASC")
+				_, hasMore, err := q.SimplePaginate(page, perPage)
 				if err != nil {
 					t.Logf("SimplePaginate failed on page %d: %v", page, err)
 					return false
@@ -238,8 +238,8 @@ func TestProperty8_PaginationCompleteness(t *testing.T) {
 
 				// hasMore should be true if there are more pages
 				expectedHasMore := page < expectedLastPage
-				if simplePaginator.HasMore != expectedHasMore {
-					t.Logf("HasMore mismatch on page %d: expected %v, got %v", page, expectedHasMore, simplePaginator.HasMore)
+				if hasMore != expectedHasMore {
+					t.Logf("HasMore mismatch on page %d: expected %v, got %v", page, expectedHasMore, hasMore)
 					return false
 				}
 			}
@@ -271,7 +271,7 @@ func TestProperty8_PaginationCompleteness(t *testing.T) {
 				page = expectedLastPage // Clamp to valid page
 			}
 
-			q := NewQuery(conn).Table(tableName).OrderBy("id", "ASC")
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName).OrderBy("id", "ASC")
 			paginator, err := q.Paginate(page, perPage)
 			if err != nil {
 				t.Logf("Paginate failed: %v", err)
@@ -334,7 +334,7 @@ func TestProperty8_PaginationCompleteness(t *testing.T) {
 				page = expectedLastPage // Clamp to valid page
 			}
 
-			q := NewQuery(conn).Table(tableName).OrderBy("id", "ASC")
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName).OrderBy("id", "ASC")
 			paginator, err := q.Paginate(page, perPage)
 			if err != nil {
 				t.Logf("Paginate failed: %v", err)
@@ -417,8 +417,8 @@ func TestProperty8_PaginationCompleteness(t *testing.T) {
 				page = expectedLastPage // Clamp to valid page
 			}
 
-			q := NewQuery(conn).Table(tableName).OrderBy("id", "ASC")
-			simplePaginator, err := q.SimplePaginate(page, perPage)
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName).OrderBy("id", "ASC")
+			simplePaginator, err := q.SimplePaginateWithPaginator(page, perPage)
 			if err != nil {
 				t.Logf("SimplePaginate failed: %v", err)
 				return false
@@ -476,7 +476,7 @@ func TestProperty8_PaginationCompleteness(t *testing.T) {
 			// Clean table (no data)
 			cleanupTestTable(conn, tableName)
 
-			q := NewQuery(conn).Table(tableName).OrderBy("id", "ASC")
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName).OrderBy("id", "ASC")
 			paginator, err := q.Paginate(1, perPage)
 			if err != nil {
 				t.Logf("Paginate failed: %v", err)
@@ -542,7 +542,7 @@ func TestProperty8_PaginationCompleteness(t *testing.T) {
 				page = expectedLastPage // Clamp to valid page
 			}
 
-			q := NewQuery(conn).Table(tableName).OrderBy("id", "ASC")
+			q := NewQueryBuilder("").WithConnection(conn).From(tableName).OrderBy("id", "ASC")
 			paginator, err := q.Paginate(page, perPage)
 			if err != nil {
 				t.Logf("Paginate failed: %v", err)

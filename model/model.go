@@ -405,10 +405,7 @@ func NewQueryForModel(model interface{}, connectionName ...string) (*db.QueryBui
 		connName = connectionName[0]
 	}
 
-	query, err := db.NewQueryBuilder(connName)
-	if err != nil {
-		return nil, fmt.Errorf("创建查询构建器失败: %w", err)
-	}
+	query := db.NewQueryBuilder(connName)
 
 	return query.From(meta.TableName).WithModel(model), nil
 }

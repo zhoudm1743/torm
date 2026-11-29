@@ -3,6 +3,7 @@ package db
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -117,14 +118,20 @@ func (b *BaseBuilder) ProcessPlaceholders(sql string, startIndex int) string {
 		return sql
 	}
 
-	// 对于PostgreSQL，将?替换为$N
-	result := sql
-	index := startIndex
-	for strings.Contains(result, "?") {
-		result = strings.Replace(result, "?", b.QuotePlaceholder(index), 1)
-		index++
+	// 单次遍历将 ? 替换为 $N，避免重复的字符串拷贝
+	var result strings.Builder
+	result.Grow(len(sql) + 8)
+	placeholderIndex := startIndex + 1
+	for i := 0; i < len(sql); i++ {
+		if sql[i] == '?' {
+			result.WriteByte('$')
+			result.WriteString(strconv.Itoa(placeholderIndex))
+			placeholderIndex++
+		} else {
+			result.WriteByte(sql[i])
+		}
 	}
-	return result
+	return result.String()
 }
 
 // BuildSelectClause 构建SELECT子句

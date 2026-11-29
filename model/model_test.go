@@ -818,7 +818,7 @@ type TestCustomTableNameModel struct {
 }
 
 // TableName 重写TableName方法
-func (m TestCustomTableNameModel) TableName() string {
+func (m *TestCustomTableNameModel) TableName() string {
 	return "my_custom_table"
 }
 

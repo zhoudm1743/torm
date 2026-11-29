@@ -104,8 +104,8 @@ func TestTransactionAtomicityProperty(t *testing.T) {
 			}
 
 			// Verify all values were inserted
-			query := NewQuery(conn)
-			count, err := query.Table("tx_test").Count()
+			query := NewQueryBuilder("").WithConnection(conn)
+			count, err := query.From("tx_test").Count()
 			if err != nil {
 				t.Logf("Count failed: %v", err)
 				return false
@@ -127,8 +127,8 @@ func TestTransactionAtomicityProperty(t *testing.T) {
 			cleanTxTable(conn, "tx_test")
 
 			// Get initial count
-			query := NewQuery(conn)
-			initialCount, _ := query.Table("tx_test").Count()
+			query := NewQueryBuilder("").WithConnection(conn)
+			initialCount, _ := query.From("tx_test").Count()
 
 			// Execute transaction that should rollback
 			testErr := errors.New("intentional rollback")
@@ -149,8 +149,8 @@ func TestTransactionAtomicityProperty(t *testing.T) {
 			}
 
 			// Verify no values were inserted (rollback worked)
-			query2 := NewQuery(conn)
-			finalCount, err := query2.Table("tx_test").Count()
+			query2 := NewQueryBuilder("").WithConnection(conn)
+			finalCount, err := query2.From("tx_test").Count()
 			if err != nil {
 				t.Logf("Count failed: %v", err)
 				return false
@@ -236,8 +236,8 @@ func TestTransactionSavepointProperty(t *testing.T) {
 			}
 
 			// Verify only beforeValues were inserted
-			query := NewQuery(conn)
-			count, err := query.Table("savepoint_test").Count()
+			query := NewQueryBuilder("").WithConnection(conn)
+			count, err := query.From("savepoint_test").Count()
 			if err != nil {
 				t.Logf("Count failed: %v", err)
 				return false
@@ -282,7 +282,7 @@ func TestTransactionQueryBuilderIntegration(t *testing.T) {
 
 			// Use Query builder with transaction
 			for _, v := range values {
-				query := NewQuery(conn).Table("query_tx_test").InTransaction(tx)
+				query := NewQueryBuilder("").WithConnection(conn).From("query_tx_test").InTransaction(tx)
 				_, err := query.Insert(map[string]interface{}{"value": v})
 				if err != nil {
 					tx.Rollback()
@@ -299,8 +299,8 @@ func TestTransactionQueryBuilderIntegration(t *testing.T) {
 			}
 
 			// Verify all values were inserted
-			query := NewQuery(conn)
-			count, err := query.Table("query_tx_test").Count()
+			query := NewQueryBuilder("").WithConnection(conn)
+			count, err := query.From("query_tx_test").Count()
 			if err != nil {
 				t.Logf("Count failed: %v", err)
 				return false
@@ -329,7 +329,7 @@ func TestTransactionQueryBuilderIntegration(t *testing.T) {
 
 			// Use Query builder with transaction
 			for _, v := range values {
-				query := NewQuery(conn).Table("query_tx_test").InTransaction(tx)
+				query := NewQueryBuilder("").WithConnection(conn).From("query_tx_test").InTransaction(tx)
 				_, err := query.Insert(map[string]interface{}{"value": v})
 				if err != nil {
 					tx.Rollback()
@@ -346,8 +346,8 @@ func TestTransactionQueryBuilderIntegration(t *testing.T) {
 			}
 
 			// Verify no values were inserted
-			query := NewQuery(conn)
-			count, err := query.Table("query_tx_test").Count()
+			query := NewQueryBuilder("").WithConnection(conn)
+			count, err := query.From("query_tx_test").Count()
 			if err != nil {
 				t.Logf("Count failed: %v", err)
 				return false
@@ -387,8 +387,8 @@ func TestManualTransactionControl(t *testing.T) {
 		assert.NoError(t, err)
 
 		// Verify data persisted
-		query := NewQuery(conn)
-		count, err := query.Table("manual_tx_test").Count()
+		query := NewQueryBuilder("").WithConnection(conn)
+		count, err := query.From("manual_tx_test").Count()
 		assert.NoError(t, err)
 		assert.Equal(t, int64(2), count)
 	})
@@ -409,8 +409,8 @@ func TestManualTransactionControl(t *testing.T) {
 		assert.NoError(t, err)
 
 		// Verify data was not persisted
-		query := NewQuery(conn)
-		count, err := query.Table("manual_tx_test").Count()
+		query := NewQueryBuilder("").WithConnection(conn)
+		count, err := query.From("manual_tx_test").Count()
 		assert.NoError(t, err)
 		assert.Equal(t, int64(0), count)
 	})
@@ -442,13 +442,13 @@ func TestManualTransactionControl(t *testing.T) {
 		assert.NoError(t, err)
 
 		// Verify only first value persisted
-		query := NewQuery(conn)
-		count, err := query.Table("manual_tx_test").Count()
+		query := NewQueryBuilder("").WithConnection(conn)
+		count, err := query.From("manual_tx_test").Count()
 		assert.NoError(t, err)
 		assert.Equal(t, int64(1), count)
 
 		// Verify the value is 100
-		result, err := query.Table("manual_tx_test").First()
+		result, err := query.From("manual_tx_test").First()
 		assert.NoError(t, err)
 		assert.Equal(t, int64(100), result["value"])
 	})
@@ -491,8 +491,8 @@ func TestTransactionPanicRecovery(t *testing.T) {
 	// Need to wait a bit for SQLite to release locks
 	time.Sleep(10 * time.Millisecond)
 
-	query := NewQuery(conn)
-	count, err := query.Table("panic_test").Count()
+	query := NewQueryBuilder("").WithConnection(conn)
+	count, err := query.From("panic_test").Count()
 	assert.NoError(t, err)
 	assert.Equal(t, int64(0), count)
 }
@@ -513,8 +513,8 @@ func TestTransactionIsolation(t *testing.T) {
 		cleanTxTable(conn, "isolation_test")
 
 		// Verify table is empty
-		query := NewQuery(conn)
-		initialCount, err := query.Table("isolation_test").Count()
+		query := NewQueryBuilder("").WithConnection(conn)
+		initialCount, err := query.From("isolation_test").Count()
 		assert.NoError(t, err)
 		assert.Equal(t, int64(0), initialCount)
 
@@ -533,8 +533,8 @@ func TestTransactionIsolation(t *testing.T) {
 		assert.NoError(t, err)
 
 		// After rollback, count should still be 0
-		query2 := NewQuery(conn)
-		finalCount, err := query2.Table("isolation_test").Count()
+		query2 := NewQueryBuilder("").WithConnection(conn)
+		finalCount, err := query2.From("isolation_test").Count()
 		assert.NoError(t, err)
 		assert.Equal(t, int64(0), finalCount)
 	})
@@ -554,8 +554,8 @@ func TestTransactionIsolation(t *testing.T) {
 		assert.NoError(t, err)
 
 		// After commit, count should be 1
-		query := NewQuery(conn)
-		count, err := query.Table("isolation_test").Count()
+		query := NewQueryBuilder("").WithConnection(conn)
+		count, err := query.From("isolation_test").Count()
 		assert.NoError(t, err)
 		assert.Equal(t, int64(1), count)
 	})

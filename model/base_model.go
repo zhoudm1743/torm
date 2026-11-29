@@ -61,6 +61,14 @@ type BaseModel struct {
 	timeManager *db.TimeFieldManager
 	timeFields  []db.TimeFieldInfo
 
+	// 是否从结构体实例创建（结构体模型按标签精确注入时间字段）
+	structBased bool
+
+	// 外层结构体实例（通过 NewModel(struct) 传入时记录），
+	// 用于把 Save/Delete 等钩子派发到用户自定义实现；
+	// 零值结构体直接调用提升方法时无法获取外层实例，钩子不触发
+	outerInstance interface{}
+
 	// 互斥锁（保护并发访问）
 	mu sync.RWMutex
 }
@@ -119,11 +127,19 @@ func NewModel(args ...interface{}) *BaseModel {
 		exists:      false,
 		timeManager: db.NewTimeFieldManager(),
 		timeFields:  make([]db.TimeFieldInfo, 0),
+		structBased: structInstance != nil,
 	}
+
+	model.outerInstance = structInstance
 
 	// 如果有结构体实例，分析时间字段
 	if structInstance != nil && model.timeManager != nil {
 		model.timeFields = model.timeManager.AnalyzeModelTimeFields(structInstance)
+		// 结构体未声明任何时间字段时关闭自动时间戳，
+		// 避免向没有 created_at/updated_at 列的表注入幻影列
+		if len(model.timeFields) == 0 {
+			model.config.Timestamps = false
+		}
 	}
 
 	return model
@@ -323,10 +339,7 @@ func (m *BaseModel) RawQuery() (*db.QueryBuilder, error) {
 		return nil, fmt.Errorf("表名未设置，请使用 SetTable() 方法设置表名")
 	}
 
-	query, err := db.NewQueryBuilder(m.config.Connection)
-	if err != nil {
-		return nil, fmt.Errorf("创建查询构建器失败: %w", err)
-	}
+	query := db.NewQueryBuilder(m.config.Connection)
 
 	// 绑定模型实例以支持访问器处理
 	query = query.From(m.config.TableName).WithModel(m)
@@ -773,7 +786,7 @@ func (m *BaseModel) SetAttributesWithAccessor(model interface{}, data map[string
 // Save 保存模型
 func (m *BaseModel) Save() error {
 	// 调用保存前钩子
-	if err := m.BeforeSave(); err != nil {
+	if err := m.callHook("BeforeSave", func() error { return nil }); err != nil {
 		return err
 	}
 
@@ -786,7 +799,7 @@ func (m *BaseModel) Save() error {
 
 	if isNew {
 		// 调用创建前钩子
-		if err := m.BeforeCreate(); err != nil {
+		if err := m.callHook("BeforeCreate", func() error { return nil }); err != nil {
 			return err
 		}
 
@@ -810,12 +823,12 @@ func (m *BaseModel) Save() error {
 		m.SyncOriginal()
 
 		// 调用创建后钩子
-		if err := m.AfterCreate(); err != nil {
+		if err := m.callHook("AfterCreate", func() error { return nil }); err != nil {
 			return err
 		}
 	} else {
 		// 调用更新前钩子
-		if err := m.BeforeUpdate(); err != nil {
+		if err := m.callHook("BeforeUpdate", func() error { return nil }); err != nil {
 			return err
 		}
 
@@ -842,13 +855,13 @@ func (m *BaseModel) Save() error {
 		m.SyncOriginal()
 
 		// 调用更新后钩子
-		if err := m.AfterUpdate(); err != nil {
+		if err := m.callHook("AfterUpdate", func() error { return nil }); err != nil {
 			return err
 		}
 	}
 
 	// 调用保存后钩子
-	if err := m.AfterSave(); err != nil {
+	if err := m.callHook("AfterSave", func() error { return nil }); err != nil {
 		return err
 	}
 
@@ -893,7 +906,7 @@ func (m *BaseModel) Find(pk interface{}) error {
 // Delete 删除记录
 func (m *BaseModel) Delete() error {
 	// 调用删除前钩子
-	if err := m.BeforeDelete(); err != nil {
+	if err := m.callHook("BeforeDelete", func() error { return nil }); err != nil {
 		return err
 	}
 
@@ -909,7 +922,7 @@ func (m *BaseModel) Delete() error {
 	}
 
 	// 调用删除后钩子
-	return m.AfterDelete()
+	return m.callHook("AfterDelete", func() error { return nil })
 }
 
 // SoftDelete 软删除（如果启用）
@@ -1031,6 +1044,38 @@ func (m *BaseModel) ForceDelete() error {
 // ============================================================================
 // 事件钩子方法
 // ============================================================================
+
+// callHook 调用生命周期钩子：优先派发到外层结构体的自定义实现，
+// 否则回落到 BaseModel 的空实现
+func (m *BaseModel) callHook(hookName string, fallback func() error) error {
+	if m.outerInstance != nil {
+		if h, ok := m.outerInstance.(interface{ BeforeSave() error }); ok && hookName == "BeforeSave" {
+			return h.BeforeSave()
+		}
+		if h, ok := m.outerInstance.(interface{ AfterSave() error }); ok && hookName == "AfterSave" {
+			return h.AfterSave()
+		}
+		if h, ok := m.outerInstance.(interface{ BeforeCreate() error }); ok && hookName == "BeforeCreate" {
+			return h.BeforeCreate()
+		}
+		if h, ok := m.outerInstance.(interface{ AfterCreate() error }); ok && hookName == "AfterCreate" {
+			return h.AfterCreate()
+		}
+		if h, ok := m.outerInstance.(interface{ BeforeUpdate() error }); ok && hookName == "BeforeUpdate" {
+			return h.BeforeUpdate()
+		}
+		if h, ok := m.outerInstance.(interface{ AfterUpdate() error }); ok && hookName == "AfterUpdate" {
+			return h.AfterUpdate()
+		}
+		if h, ok := m.outerInstance.(interface{ BeforeDelete() error }); ok && hookName == "BeforeDelete" {
+			return h.BeforeDelete()
+		}
+		if h, ok := m.outerInstance.(interface{ AfterDelete() error }); ok && hookName == "AfterDelete" {
+			return h.AfterDelete()
+		}
+	}
+	return fallback()
+}
 
 // BeforeSave 保存前钩子
 func (m *BaseModel) BeforeSave() error {
@@ -1228,6 +1273,15 @@ func (m *BaseModel) AutoMigrate(models ...interface{}) error {
 
 	// 如果没有传入模型，使用当前模型
 	if len(models) == 0 {
+		// 只有能确定表名时才迁移自身；
+		// 对于直接内嵌 BaseModel 的零值结构体（如 &User{}），
+		// 接收者只是内部的 BaseModel，无法自动拿到外层类型，
+		// 此时给出明确指引而不是静默迁移 base_model 表
+		if m.config.TableName == "" && !m.structBased {
+			return fmt.Errorf("无法确定要迁移的模型：" +
+				"对零值结构体请显式传入模型实例（如 user.AutoMigrate(&User{})），" +
+				"或使用包级函数 torm.AutoMigrate(&User{})")
+		}
 		models = []interface{}{m}
 	}
 
@@ -1262,6 +1316,12 @@ func (m *BaseModel) AutoMigrate(models ...interface{}) error {
 			if modelType.Kind() == reflect.Ptr {
 				modelType = modelType.Elem()
 			}
+			// 类型推断只能得到 BaseModel 本身时说明调用方式有误，给出指引
+			if modelType.Name() == "BaseModel" {
+				return fmt.Errorf("无法从 BaseModel 推断表名：" +
+					"请显式传入模型实例（如 user.AutoMigrate(&User{})），" +
+					"或使用包级函数 torm.AutoMigrate(&User{})")
+			}
 			tableName = toSnakeCase(modelType.Name())
 		}
 
@@ -1288,7 +1348,19 @@ func (m *BaseModel) prepareForInsert() map[string]interface{} {
 	}
 
 	// 处理时间戳字段
-	if m.config.Timestamps {
+	// - 结构体模型按声明的时间字段注入（create 标签只注入 created_at）
+	// - 非结构体模型（表名/配置创建）保持成对注入，兼容既有的裸表用法
+	if m.config.Timestamps && len(m.timeFields) > 0 {
+		now := time.Now()
+		for _, tf := range m.timeFields {
+			if tf.IsCreateTime {
+				data[m.config.CreatedAtCol] = now
+			}
+			if tf.IsUpdateTime {
+				data[m.config.UpdatedAtCol] = now
+			}
+		}
+	} else if m.config.Timestamps && !m.structBased {
 		now := time.Now()
 		data[m.config.CreatedAtCol] = now
 		data[m.config.UpdatedAtCol] = now
@@ -1312,8 +1384,8 @@ func (m *BaseModel) prepareForUpdate() map[string]interface{} {
 
 	// 如果没有脏数据，返回空
 	if len(data) == 0 {
-		// 但如果启用了时间戳，仍然需要更新 updated_at
-		if m.config.Timestamps {
+		// 但如果启用了时间戳且会注入 updated_at，仍然需要更新
+		if m.config.Timestamps && (m.hasUpdateTimeField() || !m.structBased) {
 			data = make(map[string]interface{})
 			data[m.config.UpdatedAtCol] = time.Now()
 		} else {
@@ -1321,8 +1393,8 @@ func (m *BaseModel) prepareForUpdate() map[string]interface{} {
 		}
 	}
 
-	// 处理时间戳字段
-	if m.config.Timestamps {
+	// 处理时间戳字段（结构体模型仅在有 update 标签时注入）
+	if m.config.Timestamps && (m.hasUpdateTimeField() || !m.structBased) {
 		data[m.config.UpdatedAtCol] = time.Now()
 	}
 
@@ -1332,6 +1404,26 @@ func (m *BaseModel) prepareForUpdate() map[string]interface{} {
 	}
 
 	return data
+}
+
+// hasUpdateTimeField 检查模型是否声明了更新时间字段
+func (m *BaseModel) hasUpdateTimeField() bool {
+	for _, tf := range m.timeFields {
+		if tf.IsUpdateTime {
+			return true
+		}
+	}
+	return false
+}
+
+// hasCreateTimeField 检查模型是否声明了创建时间字段
+func (m *BaseModel) hasCreateTimeField() bool {
+	for _, tf := range m.timeFields {
+		if tf.IsCreateTime {
+			return true
+		}
+	}
+	return false
 }
 
 // parseTagsIntoConfig 解析标签到配置
