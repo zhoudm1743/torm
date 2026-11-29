@@ -1759,6 +1759,82 @@ func level15TimeFormats(c *checker) error {
 	return nil
 }
 
+func level16GenericsDryRun(c *checker) error {
+	c.section("Level 16: 泛型操作与 Dry Run")
+
+	if _, err := torm.RawExec(ddlUsers(c.driver)); err != nil {
+		return err
+	}
+	torm.Table("e2e_users").Delete()
+
+	// InsertMany 泛型批量插入
+	type PlainUser struct {
+		ID    int64  `json:"id" torm:"primary_key,auto_increment"`
+		Name  string `json:"name"`
+		Email string `json:"email"`
+		Age   int    `json:"age"`
+	}
+	users := []PlainUser{
+		{Name: "Gen1", Email: "g1@x.com", Age: 21},
+		{Name: "Gen2", Email: "g2@x.com", Age: 22},
+		{Name: "Gen3", Email: "g3@x.com", Age: 23},
+	}
+	n, err := torm.Table("e2e_users").InsertMany(users)
+	c.ok("InsertMany(泛型)", err)
+	c.assert("插入3条", n == 3, fmt.Sprintf("n=%d", n))
+
+	// GetMany 泛型查询
+	var got []PlainUser
+	err = torm.Table("e2e_users").Where("age", ">=", 22).OrderBy("age", "ASC").GetMany(&got)
+	c.ok("GetMany(泛型)", err)
+	c.assert("类型化结果正确", len(got) == 2 && got[0].Name == "Gen2" && got[1].Age == 23 && got[0].ID > 0,
+		fmt.Sprintf("got=%+v", got))
+
+	// First 结构体回填
+	var one PlainUser
+	_, err = torm.Table("e2e_users").Where("name", "=", "Gen1").First(&one)
+	c.ok("First(&结构体)", err)
+	c.assert("回填字段正确", one.Name == "Gen1" && one.Age == 21, fmt.Sprintf("one=%+v", one))
+
+	// SQL 预览（Dry Run）：不访问数据库即可看到语句
+	psql, pargs := torm.Table("e2e_users").Where("age", ">", 18).PreviewCount()
+	c.assert("PreviewCount 含COUNT", strings.Contains(psql, "COUNT(*)") && len(pargs) == 1, psql)
+	isql, iargs := torm.Table("e2e_users").PreviewInsert(map[string]interface{}{"name": "x"})
+	c.assert("PreviewInsert 含INSERT", strings.Contains(isql, "INSERT INTO") && len(iargs) == 1, isql)
+	usql, _ := torm.Table("e2e_users").Where("id", "=", 1).PreviewUpdate(map[string]interface{}{"age": 9})
+	c.assert("PreviewUpdate 含UPDATE+WHERE", strings.Contains(usql, "UPDATE") && strings.Contains(usql, "WHERE"), usql)
+	dsql, _ := torm.Table("e2e_users").Where("age", "<", 0).PreviewDelete()
+	c.assert("PreviewDelete 含DELETE", strings.Contains(dsql, "DELETE FROM"), dsql)
+
+	// AutoMigrate Dry Run：DDL 只记录不执行（migration 模块不支持 SQL Server，跳过）
+	if c.driver == "sqlserver" {
+		c.skip("AutoMigrate DryRun", "migration 模块暂未支持 SQL Server")
+		torm.Table("e2e_users").Delete()
+		return nil
+	}
+	conn, err := torm.DB("default")
+	if !c.ok("DryRun 获取连接", err) {
+		return err
+	}
+	am := torm.NewAutoMigrator(conn)
+	am.SetDryRun(true)
+	type DryTbl struct {
+		torm.BaseModel
+		ID    int64  `json:"id" torm:"primary_key,auto_increment"`
+		Title string `json:"title" torm:"type:varchar,size:100,unique"`
+	}
+	err = am.MigrateModel(&DryTbl{}, "dry_run_tbls")
+	c.ok("AutoMigrate DryRun 执行不报错", err)
+	stmts := am.DryRunStatements()
+	c.assert("DryRun 至少记录建表语句", len(stmts) > 0, fmt.Sprintf("stmts=%d", len(stmts)))
+	// DryRun 模式下表不应被真正创建
+	_, execErr := torm.RawQuery("SELECT COUNT(*) as c FROM dry_run_tbls")
+	c.assert("DryRun 未真正建表", execErr != nil, "")
+
+	torm.Table("e2e_users").Delete()
+	return nil
+}
+
 // =============================================================================
 // 驱动配置
 // =============================================================================
@@ -1838,6 +1914,7 @@ func runOne(driver string) int {
 		level13Scenarios,
 		level14EventsAccessors,
 		level15TimeFormats,
+		level16GenericsDryRun,
 	} {
 		if err := fn(c); err != nil {
 			fmt.Printf("  ✗ 级别中断: %v\n", err)

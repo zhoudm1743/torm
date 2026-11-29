@@ -17,6 +17,8 @@ type AutoMigrator struct {
 	cacheEnabled   bool            // 是否启用缓存
 	skipIfExists   bool            // 如果表存在则跳过检查（快速模式）
 	structureCache map[string]bool // 表结构检查缓存
+	dryRun         bool            // Dry Run 模式：只记录不执行
+	dryRunStmts    []string        // Dry Run 模式下收集的 SQL 语句
 }
 
 // NewAutoMigrator 创建自动迁移器
@@ -151,13 +153,35 @@ func (am *AutoMigrator) tableExists(tableName string) (bool, error) {
 	return exists, nil
 }
 
+// SetDryRun 开启/关闭 Dry Run 模式：开启后所有 DDL 只记录不执行
+func (am *AutoMigrator) SetDryRun(enabled bool) {
+	am.dryRun = enabled
+	if enabled {
+		am.dryRunStmts = nil
+	}
+}
+
+// DryRunStatements 返回 Dry Run 模式下收集到的 SQL 语句
+func (am *AutoMigrator) DryRunStatements() []string {
+	return am.dryRunStmts
+}
+
+// exec 统一执行入口：Dry Run 模式下记录语句并返回空结果
+func (am *AutoMigrator) exec(sql string, args ...interface{}) (sql.Result, error) {
+	if am.dryRun {
+		am.dryRunStmts = append(am.dryRunStmts, sql)
+		return nil, nil
+	}
+	return am.connection.Exec(sql, args...)
+}
+
 // createTable 创建表
 func (am *AutoMigrator) createTable(tableName string, columns []ModelColumn) error {
 	driver := am.getDriverType()
 
 	sql := am.buildCreateTableSQL(tableName, columns, driver)
 
-	_, err := am.connection.Exec(sql)
+	_, err := am.exec(sql)
 	if err != nil {
 		return fmt.Errorf("创建表失败: %w", err)
 	}
@@ -491,7 +515,7 @@ func (am *AutoMigrator) createIndexes(tableName string, columns []ModelColumn, d
 					am.quoteIdentifier(col.Name, driver))
 			}
 
-			_, err := am.connection.Exec(sql)
+			_, err := am.exec(sql)
 			if err != nil {
 				return fmt.Errorf("创建索引 %s 失败: %w", indexName, err)
 			}
@@ -517,7 +541,7 @@ func (am *AutoMigrator) createIndexes(tableName string, columns []ModelColumn, d
 				continue // 暂时跳过
 			}
 
-			_, err := am.connection.Exec(sql)
+			_, err := am.exec(sql)
 			if err != nil {
 				return fmt.Errorf("创建全文索引 %s 失败: %w", indexName, err)
 			}
@@ -542,7 +566,7 @@ func (am *AutoMigrator) createIndexes(tableName string, columns []ModelColumn, d
 				continue // 暂时跳过
 			}
 
-			_, err := am.connection.Exec(sql)
+			_, err := am.exec(sql)
 			if err != nil {
 				return fmt.Errorf("创建空间索引 %s 失败: %w", indexName, err)
 			}
@@ -571,7 +595,7 @@ func (am *AutoMigrator) createIndexes(tableName string, columns []ModelColumn, d
 		}
 		sql := fmt.Sprintf("CREATE UNIQUE INDEX %s ON %s (%s)",
 			am.quoteIdentifier(name, driver), am.quoteIdentifier(tableName, driver), strings.Join(quoted, ", "))
-		if _, err := am.connection.Exec(sql); err != nil {
+		if _, err := am.exec(sql); err != nil {
 			return fmt.Errorf("创建复合唯一索引 %s 失败: %w", name, err)
 		}
 	}
@@ -585,7 +609,7 @@ func (am *AutoMigrator) createIndexes(tableName string, columns []ModelColumn, d
 		}
 		sql := fmt.Sprintf("CREATE INDEX %s ON %s (%s)",
 			am.quoteIdentifier(name, driver), am.quoteIdentifier(tableName, driver), strings.Join(quoted, ", "))
-		if _, err := am.connection.Exec(sql); err != nil {
+		if _, err := am.exec(sql); err != nil {
 			return fmt.Errorf("创建复合索引 %s 失败: %w", name, err)
 		}
 	}
@@ -628,7 +652,7 @@ func (am *AutoMigrator) createForeignKeys(tableName string, columns []ModelColum
 				sql.WriteString(fmt.Sprintf(" ON UPDATE %s", action))
 			}
 
-			_, err := am.connection.Exec(sql.String())
+			_, err := am.exec(sql.String())
 			if err != nil {
 				return fmt.Errorf("创建外键约束 %s 失败: %w", fkName, err)
 			}
@@ -945,7 +969,7 @@ func (am *AutoMigrator) execSQL(sql string) error {
 		return nil
 	}
 
-	_, err := am.connection.Exec(sql)
+	_, err := am.exec(sql)
 	return err
 }
 
@@ -1157,7 +1181,7 @@ func (am *AutoMigrator) createIndex(tableName, indexName, columnName string, uni
 		return fmt.Errorf("不支持的数据库类型: %s", driver)
 	}
 
-	_, err := am.connection.Exec(sql)
+	_, err := am.exec(sql)
 	return err
 }
 
@@ -1209,7 +1233,7 @@ func (am *AutoMigrator) RenameColumn(tableName, oldName, newName string) error {
 		return fmt.Errorf("不支持的数据库驱动: %s", driver)
 	}
 
-	_, err := am.connection.Exec(sqlStr)
+	_, err := am.exec(sqlStr)
 	if err != nil {
 		return fmt.Errorf("重命名列 %s 到 %s 失败: %w", oldName, newName, err)
 	}
@@ -1230,7 +1254,7 @@ func (am *AutoMigrator) DropColumn(tableName, columnName string) error {
 		am.quoteIdentifier(tableName, driver),
 		am.quoteIdentifier(columnName, driver))
 
-	_, err := am.connection.Exec(sqlStr)
+	_, err := am.exec(sqlStr)
 	if err != nil {
 		return fmt.Errorf("删除列 %s 失败: %w", columnName, err)
 	}
@@ -1243,7 +1267,7 @@ func (am *AutoMigrator) DropTable(tableName string) error {
 	driver := am.getDriverType()
 	sqlStr := fmt.Sprintf("DROP TABLE IF EXISTS %s", am.quoteIdentifier(tableName, driver))
 
-	_, err := am.connection.Exec(sqlStr)
+	_, err := am.exec(sqlStr)
 	if err != nil {
 		return fmt.Errorf("删除表 %s 失败: %w", tableName, err)
 	}
@@ -1412,7 +1436,7 @@ func (am *AutoMigrator) DropIndex(tableName, indexName string) error {
 		return fmt.Errorf("不支持的数据库驱动: %s", driver)
 	}
 
-	_, err := am.connection.Exec(sqlStr)
+	_, err := am.exec(sqlStr)
 	if err != nil {
 		return fmt.Errorf("删除索引 %s 失败: %w", indexName, err)
 	}
@@ -1447,7 +1471,7 @@ func (am *AutoMigrator) AddForeignKey(tableName, columnName, refTable, refColumn
 		sqlBuilder.WriteString(fmt.Sprintf(" ON UPDATE %s", action))
 	}
 
-	_, err := am.connection.Exec(sqlBuilder.String())
+	_, err := am.exec(sqlBuilder.String())
 	if err != nil {
 		return fmt.Errorf("添加外键约束 %s 失败: %w", fkName, err)
 	}
@@ -1476,7 +1500,7 @@ func (am *AutoMigrator) DropForeignKey(tableName, fkName string) error {
 		return fmt.Errorf("不支持的数据库驱动: %s", driver)
 	}
 
-	_, err := am.connection.Exec(sqlStr)
+	_, err := am.exec(sqlStr)
 	if err != nil {
 		return fmt.Errorf("删除外键约束 %s 失败: %w", fkName, err)
 	}

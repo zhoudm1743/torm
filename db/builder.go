@@ -1026,7 +1026,93 @@ func (qb *QueryBuilder) First(dest ...interface{}) (map[string]interface{}, erro
 		return nil, ErrRecordNotFound.WithContext("table", qb.tableName)
 	}
 
+	// 传入结构体指针时回填字段（泛型友好的类型化读取）
+	if len(dest) == 1 && dest[0] != nil {
+		if err := mapRowToStruct(results[0], dest[0]); err != nil {
+			return nil, err
+		}
+	}
+
 	return results[0], nil
+}
+
+// GetMany 泛型查询：将结果扫描到 dest（*[]T 或 *[]*T）
+//
+//	var users []User
+//	err := torm.Table("users").Where("age", ">", 18).GetMany(&users)
+func (qb *QueryBuilder) GetMany(dest interface{}) error {
+	dv := reflect.ValueOf(dest)
+	if dv.Kind() != reflect.Ptr || dv.Elem().Kind() != reflect.Slice {
+		return NewError(ErrCodeInvalidParameter, "dest 必须是切片指针，如 &[]User{}")
+	}
+	sliceVal := dv.Elem()
+	elemType := sliceVal.Type().Elem()
+	ptrElem := elemType.Kind() == reflect.Ptr
+	baseType := elemType
+	if ptrElem {
+		baseType = elemType.Elem()
+	}
+
+	rows, err := qb.Get()
+	if err != nil {
+		return err
+	}
+	result := reflect.MakeSlice(sliceVal.Type(), 0, len(rows))
+	for _, row := range rows {
+		item := reflect.New(baseType)
+		if err := mapRowToStruct(row, item.Interface()); err != nil {
+			return err
+		}
+		if ptrElem {
+			result = reflect.Append(result, item)
+		} else {
+			result = reflect.Append(result, item.Elem())
+		}
+	}
+	sliceVal.Set(result)
+	return nil
+}
+
+// InsertMany 泛型批量插入：接受 []T 或 []*T，按结构体标签映射列
+//
+//	users := []User{{Name: "a"}, {Name: "b"}}
+//	n, err := torm.Table("users").InsertMany(users)
+func (qb *QueryBuilder) InsertMany(src interface{}) (int64, error) {
+	sv := reflect.ValueOf(src)
+	if _, err := sliceElementType(src); err != nil {
+		return 0, err
+	}
+	batch := make([]map[string]interface{}, 0, sv.Len())
+	for i := 0; i < sv.Len(); i++ {
+		item := sv.Index(i)
+		batch = append(batch, structToMap(item, true))
+	}
+	return qb.InsertBatch(batch)
+}
+
+// PreviewCount 预览 Count 将执行的 SQL（Dry Run，不访问数据库）
+func (qb *QueryBuilder) PreviewCount() (string, []interface{}) {
+	clone := qb.Clone()
+	clone.selectColumns = []string{"COUNT(*) as count"}
+	clone.selectRaws = nil
+	clone.limitCount = 0
+	clone.offsetCount = 0
+	return clone.buildSelectSQL()
+}
+
+// PreviewInsert 预览 Insert 将执行的 SQL（Dry Run，不访问数据库）
+func (qb *QueryBuilder) PreviewInsert(data map[string]interface{}) (string, []interface{}) {
+	return qb.buildInsertSQL(data)
+}
+
+// PreviewUpdate 预览 Update 将执行的 SQL（Dry Run，不访问数据库）
+func (qb *QueryBuilder) PreviewUpdate(data map[string]interface{}) (string, []interface{}) {
+	return qb.buildUpdateSQL(data)
+}
+
+// PreviewDelete 预览 Delete 将执行的 SQL（Dry Run，不访问数据库）
+func (qb *QueryBuilder) PreviewDelete() (string, []interface{}) {
+	return qb.buildDeleteSQL()
 }
 
 // GetRaw 执行查询并返回原始数据（不应用访问器处理）
@@ -1110,6 +1196,7 @@ func (qb *QueryBuilder) FirstRaw() (map[string]interface{}, error) {
 
 	return results[0], nil
 }
+
 
 // Count 计算记录数量
 func (qb *QueryBuilder) Count() (int64, error) {

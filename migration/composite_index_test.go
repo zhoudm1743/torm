@@ -2,6 +2,7 @@ package migration
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/zhoudm1743/torm/db"
@@ -71,5 +72,39 @@ func TestCompositeUniqueIndexEnforced(t *testing.T) {
 	}
 	if _, err := conn.Exec("INSERT INTO composite_pairs (user_id, email_id) VALUES (1, 1)"); err == nil {
 		t.Fatal("复合唯一索引未生效：重复组合插入成功")
+	}
+}
+// TestAutoMigratorDryRun Dry Run 模式：DDL 只记录不执行
+func TestAutoMigratorDryRun(t *testing.T) {
+	conn, err := db.NewSQLiteConnection(&db.Config{Driver: "sqlite", Database: ":memory:"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	am := NewAutoMigrator(conn)
+	am.SetDryRun(true)
+
+	cols := []ModelColumn{
+		{Name: "id", Type: ColumnTypeInt, PrimaryKey: true, AutoIncrement: true},
+		{Name: "email", Type: ColumnTypeVarchar, Length: 200, Unique: true, NotNull: true},
+	}
+	if err := am.createTable("dry_run_t", cols); err != nil {
+		t.Fatal(err)
+	}
+	stmts := am.DryRunStatements()
+	if len(stmts) == 0 {
+		t.Fatal("Dry Run 未收集到任何语句")
+	}
+	joined := ""
+	for _, s := range stmts {
+		joined += s + "\n"
+	}
+	if !strings.Contains(joined, "CREATE TABLE") || !strings.Contains(joined, "dry_run_t") {
+		t.Errorf("Dry Run 语句缺失建表: %s", joined)
+	}
+	if _, err := conn.Exec("SELECT * FROM dry_run_t"); err == nil {
+		t.Fatal("Dry Run 模式下表却被创建了")
 	}
 }
