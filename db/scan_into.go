@@ -230,7 +230,6 @@ func assignScanValue(field reflect.Value, value interface{}) error {
 	return setFieldValue(field, value)
 }
 
-
 func toStringValue(value interface{}) string {
 	switch v := value.(type) {
 	case string:
