@@ -840,3 +840,51 @@ type Order struct {
 - 精度后缀：`:milli` / `:nano` / `:unix` / `:unixmilli` / `:unixnano`
 - 自定义格式：`:format=布局`，布局中不能含逗号
 - 注意：多时间字段时请为每个字段显式指定 `column:`，避免依赖列名推断
+
+
+## 模型事务绑定（v1.5.0，重要）
+
+事务内使用模型必须显式绑定，否则模型会另取连接（MySQL/PG 下脱离事务、SQLite 单连接下死锁）：
+
+```go
+torm.Transaction(func(tx torm.TransactionInterface) error {
+    m := model.NewModel(&Order{}).InTransaction(tx)
+    m.SetAttribute("total", 100)
+    return m.Save() // 在事务内执行
+})
+```
+
+## Ctx 感知钩子（v1.5.0）
+
+8 个钩子都有可选的 Ctx 变体，实现即启用（无参钩子完全兼容）：
+
+```go
+func (u *User) BeforeCreateCtx(ctx context.Context) error { ... }
+
+m := model.NewModel(&User{}).WithContext(ctx) // 查询也走该 ctx
+m.Save()
+```
+
+## 泛型操作（v1.5.0）
+
+```go
+users := []User{{Name: "a"}, {Name: "b"}}
+n, _ := torm.Table("users").InsertMany(users)  // 自增主键零值自动跳过
+
+var dest []User
+err := torm.Table("users").Where("age", ">", 18).GetMany(&dest)
+
+var one User
+torm.Table("users").Where("id", "=", 1).First(&one)  // 结构体回填
+```
+
+## 扫描模式与字段类型（v1.5.0）
+
+```go
+q.WithScanMode(db.ScanStrict)  // 默认 ScanLenient
+// 严格模式：未映射列 / 类型转换失败显式报错
+```
+
+- 指针字段（*string/*int/*time.Time）：自动分配，数据库 NULL 映射为 nil
+- sql.Scanner 自定义类型（DeletedAt/JSONField 等）：走类型的 Scan 实现
+- driver.Valuer 类型写入由 database/sql 自动处理

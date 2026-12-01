@@ -643,3 +643,27 @@ migrator.RegisterFunc("20240101_005", "迁移用户状态",
 - [配置指南](Configuration) - 数据库连接配置
 - [查询构建器](Query-Builder) - 数据库操作
 - [事务处理](Transactions) - 迁移中的事务
+
+
+## 复合索引（v1.5.0）
+
+```go
+SKU  string `torm:"type:varchar,size:50,unique_index:uk_sku_spec"`
+Spec string `torm:"type:varchar,size:50,unique_index:uk_sku_spec"`  // 同组名合并为复合唯一
+
+TenantID int `torm:"index:idx_tenant_time"`   // 复合普通索引
+CreatedAt int64 `torm:"index:idx_tenant_time"`
+```
+
+- `unique_index:组名`：组内 >=2 列合并为复合唯一索引（成员顺序=字段声明顺序）
+- `index:组名`：复合普通索引；`index:btree` 等仍是索引类型语法
+- 裸 `unique_index`（无组名）退化为单列唯一
+
+## Dry Run（v1.5.0）
+
+```go
+am := torm.NewAutoMigrator(conn)
+am.SetDryRun(true)
+am.MigrateModel(&User{}, "users")
+stmts := am.DryRunStatements()  // 预览 DDL，未执行
+```

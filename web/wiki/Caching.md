@@ -551,3 +551,16 @@ func monitorCache() {
 - [查询构建器](Query-Builder) - 查询缓存集成
 - [配置指南](Configuration) - 缓存配置
 - [性能优化](Best-Practices#性能优化) - 缓存优化技巧
+
+
+## GetOrSet 单飞（v1.5.0）
+
+`GetOrSet` 内置 singleflight：同 key 并发只有一个执行加载函数，其余等待共享结果，防止缓存失效瞬间的 DB 穿透雪崩（实测 10 协程并发 loader 只执行 1 次）。
+
+## 计数器语义（v1.5.0）
+
+`Increment/Decrement` 对齐 Redis INCR：key 不存在（或已过期）时从 0 开始并创建，不再报错。
+
+## 标签失效修复（v1.5.0）
+
+`ClearCacheByTags` 此前清的是管理器未初始化的缓存实例（查询写入的是包级默认缓存），标签失效从未生效；现已统一为同一实例。

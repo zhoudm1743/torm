@@ -508,3 +508,85 @@ for page := 1; ; page++ {
     processUsers(result.Data)
 }
 ```
+
+
+## Clause 组合条件（v1.5.0）
+
+表达式树编译为带括号的分组 SQL，告别 WhereRaw 拼接：
+
+```go
+q.WhereExpr(db.And(
+    db.Eq("status", "active"),
+    db.Or(db.Gt("age", 30), db.Like("name", "张%")),
+))
+// WHERE (status = ? AND (age > ? OR name LIKE ?))
+```
+
+构造器：`Eq/Neq/Gt/Gte/Lt/Lte/Like/In/NotIn/Between/NotBetween/IsNull/IsNotNull/Raw/And/Or/Group/Not`
+入口：`WhereExpr` / `OrWhereExpr` / `HavingExpr`
+
+## 子查询（v1.5.0）
+
+```go
+q.Where("age", ">", torm.Table("orders").Select("COUNT(*)"))  // 值槽子查询
+q.WhereInSub("id", sub)                                        // IN (子查询)
+q.SelectSub(sub, "order_cnt")                                  // SELECT (子查询) AS x
+```
+
+子查询以中性风格构建，占位符由外层按方言统一重编号（MySQL ? / PG $N / MSSQL @pN）。
+
+## UNION（v1.5.0）
+
+```go
+q.Union(other)      // 去重
+q.UnionAll(other)   // 不去重
+```
+
+## 行锁（v1.5.0）
+
+```go
+q.ForUpdate()  // MySQL/PG: FOR UPDATE；SQL Server: WITH (UPDLOCK, ROWLOCK)；SQLite 无操作
+q.ForShare()   // MySQL/PG: FOR SHARE；SQL Server: WITH (HOLDLOCK, ROWLOCK)
+```
+
+## UPSERT（v1.5.0）
+
+```go
+q.OnConflict("email").DoUpdate("name", "age")  // 冲突时更新指定列
+q.OnConflict("email").DoNothing()              // 冲突时忽略
+```
+
+MySQL 用 ON DUPLICATE KEY UPDATE（DoNothing 转 INSERT IGNORE）；PG/SQLite 用 ON CONFLICT；SQL Server 不支持（显式报错）。
+
+## 便捷方法（v1.5.0）
+
+```go
+ids, _ := q.Pluck("id")                          // 单列值列表
+row, created, _ := q.FirstOrCreate(map[string]interface{}{"age": 30})
+row, isNew, _ := q.FirstOrInit(map[string]interface{}{"age": 30})
+```
+
+FirstOrCreate 会把查询中的等值条件自动并入插入数据。
+
+## SQL 预览 / Dry Run（v1.5.0）
+
+```go
+sql, args := q.PreviewCount()
+sql, args := q.PreviewInsert(data)
+sql, args := q.PreviewUpdate(data)
+sql, args := q.PreviewDelete()
+// 查询预览用 q.ToSQL()；均不访问数据库
+```
+
+## 表别名与自连接（v1.5.0）
+
+```go
+torm.Table("shop_users AS u").Select("u.username")
+torm.Table("users AS a").Join("users AS b", "a.id", "<", "b.id")  // JOIN 支持比较运算符
+```
+
+## 安全行为（v1.5.0）
+
+- 空切片 IN 条件 fail-closed 为 `1 = 0`（不再静默退化为全表）
+- WHERE 列名清洗 + 操作符白名单，非法输入 fail-closed
+- `Where("col", "IS", nil)` 渲染为 `IS NULL`（不生成占位符）

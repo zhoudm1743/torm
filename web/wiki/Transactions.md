@@ -613,3 +613,25 @@ func processAllOrders(orderIDs []int64) error {
 - [模型系统](Model-System) - 模型的事务支持
 - [配置指南](Configuration) - 数据库连接配置
 - [错误处理](API-Reference#错误处理) - 错误处理最佳实践
+
+
+## 事务选项（v1.5.0）
+
+```go
+torm.TransactionWithOptions(fn, &sql.TxOptions{
+    Isolation: sql.LevelSerializable,
+    ReadOnly:  true, // go-mssqldb 不支持只读事务
+})
+```
+
+## 模型在事务内（v1.5.0，必读）
+
+```go
+torm.Transaction(func(tx torm.TransactionInterface) error {
+    // 查询构建器
+    torm.Table("products").InTransaction(tx).Decrement("stock", 1)
+    // 模型必须 InTransaction，否则另取连接脱离事务（SQLite 下死锁）
+    m := model.NewModel(&Order{}).InTransaction(tx)
+    return m.Save()
+})
+```

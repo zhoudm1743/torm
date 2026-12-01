@@ -45,6 +45,13 @@ row, _ := torm.Table("users").Where("id", "=", id).First()
 - [更新日志](wiki/Changelog.md)：v1.4.1 最新
 - [参与贡献](wiki/Contributing.md)
 
+## v1.5.0 新能力（main）
+
+- Clause 组合条件（WhereExpr + And/Or/Not）、子查询值、UNION、FOR UPDATE、UPSERT
+- 泛型 InsertMany/GetMany、WithScanMode 严格扫描、Dry Run 预览
+- 模型事务绑定 InTransaction（事务内必用）、Ctx 钩子、TransactionWithOptions
+- 复合索引 unique_index:组名、缓存 singleflight、SlowQueryThreshold
+
 ## 关键行为（v1.4.0 变更，升级注意）
 
 - 迁移入口：使用 `torm.AutoMigrate(&User{})`；`user.AutoMigrate()` 无参写法已废弃

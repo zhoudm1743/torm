@@ -401,3 +401,13 @@ config := &torm.Config{
     // ConnMaxLifetime: time.Hour * 4,
 }
 ```
+
+
+## 慢查询日志（v1.5.0）
+
+```go
+torm.AddConnection("default", &torm.Config{
+    // ...
+    SlowQueryThreshold: 200, // 毫秒；超过以 Warn 级别记录，不受 LogQueries 开关影响
+})
+```
