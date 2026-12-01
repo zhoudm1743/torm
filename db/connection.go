@@ -274,6 +274,14 @@ func (c *BaseConnection) LogQuery(sql string, args []interface{}, duration time.
 			"args", args,
 			"duration", duration,
 			"error", err)
+	} else if c.config != nil && c.config.SlowQueryThreshold > 0 &&
+		duration >= time.Duration(c.config.SlowQueryThreshold)*time.Millisecond {
+		// 慢查询告警：超过阈值以 Warn 级别记录（不受 LogQueries 开关影响）
+		c.logger.Warn("慢查询",
+			"sql", sql,
+			"args", args,
+			"duration", duration,
+			"threshold_ms", c.config.SlowQueryThreshold)
 	} else if c.config != nil && c.config.LogQueries {
 		c.logger.Debug("SQL执行",
 			"sql", sql,

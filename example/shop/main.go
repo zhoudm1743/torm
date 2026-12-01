@@ -94,7 +94,7 @@ func main() {
 				return
 			}
 		}
-	} else if err := torm.AutoMigrate(&User{}, &Product{}, &Order{}, &OrderItem{}, &PointAccount{}, &AuditLog{}, &Category{}, &EventModel{}, &ProductVariant{}); err != nil {
+	} else if err := torm.AutoMigrate(&User{}, &Product{}, &Order{}, &OrderItem{}, &PointAccount{}, &AuditLog{}, &Category{}, &EventModel{}, &ProductVariant{}, &SKUModel{}); err != nil {
 		fmt.Println("迁移失败:", err)
 		return
 	}
@@ -839,6 +839,78 @@ func main() {
 	}
 	r.check("多列排序", moOK, fmt.Sprintf("rows=%d", len(moRows)))
 
+	// 67. OrWhere 作为首个条件
+	owRows, owErr := torm.Table("shop_users").OrWhere("id", "=", u1.GetKey()).Get()
+	r.check("OrWhere首条件", owErr == nil && len(owRows) >= 1, fmt.Sprintf("err=%v rows=%d", owErr, len(owRows)))
+
+	// 68. Where("col", "IS", nil) NULL 三参形态
+	isNullRows, isNullErr := torm.Table("shop_users").Where("deleted_at", "IS", nil).Get()
+	r.check("IS nil 三参", isNullErr == nil && len(isNullRows) >= 1, fmt.Sprintf("err=%v rows=%d", isNullErr, len(isNullRows)))
+
+	// 69. 字符串主键模型
+	sm := model.NewModel(&SKUModel{})
+	sm.SetAttribute("code", "SKU-STR-1")
+	sm.SetAttribute("label", "字符串主键")
+	smErr := sm.Save()
+	var smFound map[string]interface{}
+	if smErr == nil {
+		smFound, smErr = torm.Table("shop_sku").Where("code", "=", "SKU-STR-1").First()
+	}
+	r.check("字符串主键保存查询", smErr == nil && smFound["label"] == "字符串主键", fmt.Sprintf("err=%v", smErr))
+
+	// 70. 边界主键：Find(0) / Find("")
+	_, f0Err := torm.Table("shop_users").Find(0)
+	r.check("Find(0) NotFound", torm.IsNotFoundError(f0Err), fmt.Sprint(f0Err))
+	_, fsErr := torm.Table("shop_users").Find("")
+	// PG 对 bigint 主键收到空串报类型错误，mysql/sqlite 报 NotFound——显式报错即可，不能静默
+	r.check("Find(空串)显式报错", fsErr != nil, fmt.Sprint(fsErr))
+
+	// 71. 负 Limit/Offset（归一或报错，不应生成非法 SQL）
+	negRows, negErr := torm.Table("shop_users").Limit(-5).Get()
+	r.check("负Limit不崩", negErr == nil, fmt.Sprintf("err=%v rows=%d", negErr, len(negRows)))
+
+	// 72. 时区时间往返
+	tz := time.FixedZone("CST", 8*3600)
+	tzTime := time.Date(2026, 12, 1, 10, 30, 0, 0, tz)
+	torm.Table("shop_orders").Where("id", "=", oid1.GetKey()).Update(map[string]interface{}{"paid_at": tzTime})
+	tzRow, _ := torm.Table("shop_orders").Where("id", "=", oid1.GetKey()).First()
+	tzOK := false
+	if t, ok := tzRow["paid_at"].(time.Time); ok {
+		tzOK = t.Year() == 2026 && t.Month() == 12 && t.Day() == 1
+	}
+	r.check("时区时间往返", tzOK, fmt.Sprintf("paid_at=%v", tzRow["paid_at"]))
+
+	// 73. Increment 不存在列显式报错
+	_, incErr := torm.Table("shop_users").Where("id", "=", u1.GetKey()).Increment("no_such_col")
+	r.check("Increment不存在列报错", incErr != nil, fmt.Sprint(incErr))
+
+	// 74. 慢查询阈值日志（触发 Warn 不报错）
+	torm.AddConnection("slow_test", &torm.Config{
+		Driver: "sqlite", Database: ":memory:", SlowQueryThreshold: 1,
+	})
+	slowConn, _ := torm.DB("slow_test")
+	slowConn.Exec("CREATE TABLE t (id INTEGER)")
+	_, err = slowConn.Exec("INSERT INTO t VALUES (1)")
+	r.check("慢查询阈值不破坏执行", err == nil, fmt.Sprint(err))
+
+	// 75. 并发模型 Save 同一行（last-write-wins 实证，无乐观锁）
+	torm.Table("shop_users").Where("id", "=", u1.GetKey()).Update(map[string]interface{}{"balance": 0})
+	var wg6 sync.WaitGroup
+	for i := 0; i < 10; i++ {
+		wg6.Add(1)
+		go func(n int) {
+			defer wg6.Done()
+			m := model.NewModel(&User{})
+			m.Find(u1.GetKey())
+			m.SetAttribute("balance", n*100)
+			m.Save()
+		}(i)
+	}
+	wg6.Wait()
+	lv, _ := torm.Table("shop_users").Where("id", "=", u1.GetKey()).Pluck("balance")
+	lwwOK := len(lv) == 1 && toInt(lv[0])%100 == 0
+	r.check("并发Save(last-write-wins)", lwwOK, fmt.Sprintf("bal=%v", lv))
+
 	// 13. 类型化读取（指针字段 + Scanner）
 	type OrderDTO struct {
 		ID      int64      `json:"id" torm:"column:id"`
@@ -898,6 +970,7 @@ func sqlserverDDL() []string {
 		tbl("shop_audit", "(id INT IDENTITY(1,1) PRIMARY KEY, action NVARCHAR(50), detail NVARCHAR(200))"),
 		tbl("shop_categories", "(id INT IDENTITY(1,1) PRIMARY KEY, name NVARCHAR(50) UNIQUE)"),
 		tbl("shop_events", "(id INT IDENTITY(1,1) PRIMARY KEY, name NVARCHAR(100))"),
+		tbl("shop_sku", "(code NVARCHAR(40) PRIMARY KEY, label NVARCHAR(100))"),
 		tbl("shop_variants", "(id INT IDENTITY(1,1) PRIMARY KEY, sku NVARCHAR(50), spec NVARCHAR(50), created_at BIGINT, updated_at BIGINT, CONSTRAINT uk_sku_spec UNIQUE (sku, spec))"),
 	}
 }
@@ -965,12 +1038,14 @@ func tableOf(m interface{}) string {
 		return "shop_events"
 	case *ProductVariant:
 		return "shop_variants"
+	case *SKUModel:
+		return "shop_sku"
 	}
 	return ""
 }
 
 func clean() {
-	for _, t := range []string{"shop_users", "shop_products", "shop_orders", "shop_order_items", "shop_points", "shop_audit", "shop_events", "shop_categories", "shop_product_category", "shop_variants"} {
+	for _, t := range []string{"shop_users", "shop_products", "shop_orders", "shop_order_items", "shop_points", "shop_audit", "shop_events", "shop_categories", "shop_product_category", "shop_variants", "shop_sku"} {
 		torm.Table(t).Delete()
 	}
 }

@@ -49,7 +49,9 @@ type Config struct {
 	Prefix     string            `json:"prefix" yaml:"prefix"`           // 表前缀
 	Options    map[string]string `json:"options" yaml:"options"`         // 其他选项
 	Debug      bool              `json:"debug" yaml:"debug"`             // 是否开启调试
-	LogQueries bool              `json:"log_queries" yaml:"log_queries"` // 是否记录查询日志
+	LogQueries bool
+	// SlowQueryThreshold 慢查询阈值（毫秒），超过则以 Warn 级别记录；0 表示不启用
+	SlowQueryThreshold int              `json:"log_queries" yaml:"log_queries"` // 是否记录查询日志
 }
 
 // DSN 构建数据源名称

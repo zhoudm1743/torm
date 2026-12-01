@@ -159,6 +159,16 @@ type ProductVariant struct {
 func (v *ProductVariant) TableName() string    { return "shop_variants" }
 func (v *ProductVariant) GetTableName() string { return "shop_variants" }
 
+// SKUModel 字符串主键模型
+type SKUModel struct {
+	torm.BaseModel
+	Code  string `json:"code" torm:"primary_key,type:varchar,size:40"`
+	Label string `json:"label" torm:"type:varchar,size:100"`
+}
+
+func (s *SKUModel) TableName() string    { return "shop_sku" }
+func (s *SKUModel) GetTableName() string { return "shop_sku" }
+
 // AuditLog 审计日志
 type AuditLog struct {
 	torm.BaseModel

@@ -1873,6 +1873,15 @@ func (qb *QueryBuilder) renderCondition(condition WhereCondition, argIndex int) 
 	if cleanCol == "" || cleanOp == "" {
 		return "1 = 0", nil
 	}
+	// IS / IS NOT 配 nil 值：渲染为 IS NULL / IS NOT NULL（占位符绑 NULL 在 MySQL/SQL Server 是语法错误）
+	if condition.Value == nil {
+		switch cleanOp {
+		case "IS":
+			return cleanCol + " IS NULL", nil
+		case "IS NOT":
+			return cleanCol + " IS NOT NULL", nil
+		}
+	}
 	placeholder := qb.buildPlaceholder(argIndex)
 	return fmt.Sprintf("%s %s %s", cleanCol, cleanOp, placeholder), []interface{}{condition.Value}
 }
