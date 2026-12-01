@@ -149,11 +149,11 @@ func (p *Product) Categories() *torm.BelongsToMany {
 // ProductVariant 商品规格（复合唯一索引实战：sku+spec 组合唯一）
 type ProductVariant struct {
 	torm.BaseModel
-	ID        int64 `json:"id" torm:"primary_key,auto_increment"`
+	ID        int64  `json:"id" torm:"primary_key,auto_increment"`
 	SKU       string `json:"sku" torm:"type:varchar,size:50,unique_index:uk_sku_spec"`
 	Spec      string `json:"spec" torm:"type:varchar,size:50,unique_index:uk_sku_spec"`
-	CreatedAt int64 `json:"created_at" torm:"auto_create_time:milli,type:bigint"`
-	UpdatedAt int64 `json:"updated_at" torm:"auto_update_time:milli,type:bigint"`
+	CreatedAt int64  `json:"created_at" torm:"auto_create_time:milli,type:bigint"`
+	UpdatedAt int64  `json:"updated_at" torm:"auto_update_time:milli,type:bigint"`
 }
 
 func (v *ProductVariant) TableName() string    { return "shop_variants" }
