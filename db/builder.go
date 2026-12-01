@@ -1849,6 +1849,34 @@ func (qb *QueryBuilder) Delete() (int64, error) {
 		WithContext("table", qb.tableName)
 }
 
+// renderCondition 渲染单个查询条件（全库唯一入口）：
+// 原生片段按方言重编号；子查询值内联展开；列名清洗+操作符白名单，非法 fail-closed。
+// 此前同样的渲染逻辑分散在 WHERE/HAVING/UPDATE/DELETE/Increment 五处，
+// 其中 Increment 路径漏掉了清洗（修一漏一的温床），现全部收口到本函数。
+func (qb *QueryBuilder) renderCondition(condition WhereCondition, argIndex int) (string, []interface{}) {
+	if condition.Raw != "" {
+		processedSQL := qb.processPlaceholders(condition.Raw, argIndex)
+		return processedSQL, condition.Values
+	}
+	if sub, ok := condition.Value.(*QueryBuilder); ok {
+		subSQL, subArgs := subQuestionSQL(sub)
+		processedSQL := qb.processPlaceholders(subSQL, argIndex)
+		cleanCol := qb.sanitizeColumn(condition.Column)
+		cleanOp := qb.sanitizeOperator(condition.Operator)
+		if cleanCol == "" || cleanOp == "" {
+			return "1 = 0", nil
+		}
+		return fmt.Sprintf("%s %s (%s)", cleanCol, cleanOp, processedSQL), subArgs
+	}
+	cleanCol := qb.sanitizeColumn(condition.Column)
+	cleanOp := qb.sanitizeOperator(condition.Operator)
+	if cleanCol == "" || cleanOp == "" {
+		return "1 = 0", nil
+	}
+	placeholder := qb.buildPlaceholder(argIndex)
+	return fmt.Sprintf("%s %s %s", cleanCol, cleanOp, placeholder), []interface{}{condition.Value}
+}
+
 // buildSelectSQL 构建SELECT SQL
 func (qb *QueryBuilder) buildSelectSQL() (string, []interface{}) {
 	var sql strings.Builder
@@ -1926,33 +1954,10 @@ func (qb *QueryBuilder) buildSelectSQL() (string, []interface{}) {
 				sql.WriteString(" " + condition.Logic + " ")
 			}
 
-			if condition.Raw != "" {
-				processedSQL := qb.processPlaceholders(condition.Raw, argIndex)
-				sql.WriteString(processedSQL)
-				if len(condition.Values) > 0 {
-					args = append(args, condition.Values...)
-					argIndex += len(condition.Values)
-				}
-			} else if sub, ok := condition.Value.(*QueryBuilder); ok {
-				// 值是子查询：以 ? 风格构建后按当前方言重编号内联
-				subSQL, subArgs := subQuestionSQL(sub)
-				processedSQL := qb.processPlaceholders(subSQL, argIndex)
-				sql.WriteString(fmt.Sprintf("%s %s (%s)", condition.Column, condition.Operator, processedSQL))
-				args = append(args, subArgs...)
-				argIndex += len(subArgs)
-			} else {
-				placeholder := qb.buildPlaceholder(argIndex)
-				cleanCol := qb.sanitizeColumn(condition.Column)
-				cleanOp := qb.sanitizeOperator(condition.Operator)
-				if cleanCol == "" || cleanOp == "" {
-					// 非法列名/操作符 fail-closed
-					sql.WriteString("1 = 0")
-					continue
-				}
-				sql.WriteString(fmt.Sprintf("%s %s %s", cleanCol, cleanOp, placeholder))
-				args = append(args, condition.Value)
-				argIndex++
-			}
+			condSQL, condArgs := qb.renderCondition(condition, argIndex)
+			sql.WriteString(condSQL)
+			args = append(args, condArgs...)
+			argIndex += len(condArgs)
 		}
 	}
 
@@ -1981,33 +1986,10 @@ func (qb *QueryBuilder) buildSelectSQL() (string, []interface{}) {
 				sql.WriteString(" " + condition.Logic + " ")
 			}
 
-			if condition.Raw != "" {
-				processedSQL := qb.processPlaceholders(condition.Raw, argIndex)
-				sql.WriteString(processedSQL)
-				if len(condition.Values) > 0 {
-					args = append(args, condition.Values...)
-					argIndex += len(condition.Values)
-				}
-			} else if sub, ok := condition.Value.(*QueryBuilder); ok {
-				// 值是子查询：以 ? 风格构建后按当前方言重编号内联
-				subSQL, subArgs := subQuestionSQL(sub)
-				processedSQL := qb.processPlaceholders(subSQL, argIndex)
-				sql.WriteString(fmt.Sprintf("%s %s (%s)", condition.Column, condition.Operator, processedSQL))
-				args = append(args, subArgs...)
-				argIndex += len(subArgs)
-			} else {
-				placeholder := qb.buildPlaceholder(argIndex)
-				cleanCol := qb.sanitizeColumn(condition.Column)
-				cleanOp := qb.sanitizeOperator(condition.Operator)
-				if cleanCol == "" || cleanOp == "" {
-					// 非法列名/操作符 fail-closed
-					sql.WriteString("1 = 0")
-					continue
-				}
-				sql.WriteString(fmt.Sprintf("%s %s %s", cleanCol, cleanOp, placeholder))
-				args = append(args, condition.Value)
-				argIndex++
-			}
+			condSQL, condArgs := qb.renderCondition(condition, argIndex)
+			sql.WriteString(condSQL)
+			args = append(args, condArgs...)
+			argIndex += len(condArgs)
 		}
 	}
 
@@ -2177,34 +2159,10 @@ func (qb *QueryBuilder) buildUpdateSQL(data map[string]interface{}) (string, []i
 				sql.WriteString(" " + condition.Logic + " ")
 			}
 
-			if condition.Raw != "" {
-				// 处理原始SQL中的占位符
-				processedSQL := qb.processPlaceholders(condition.Raw, argIndex)
-				sql.WriteString(processedSQL)
-				if len(condition.Values) > 0 {
-					args = append(args, condition.Values...)
-					argIndex += len(condition.Values)
-				}
-			} else if sub, ok := condition.Value.(*QueryBuilder); ok {
-				// 值是子查询：以 ? 风格构建后按当前方言重编号内联
-				subSQL, subArgs := subQuestionSQL(sub)
-				processedSQL := qb.processPlaceholders(subSQL, argIndex)
-				sql.WriteString(fmt.Sprintf("%s %s (%s)", condition.Column, condition.Operator, processedSQL))
-				args = append(args, subArgs...)
-				argIndex += len(subArgs)
-			} else {
-				placeholder := qb.buildPlaceholder(argIndex)
-				cleanCol := qb.sanitizeColumn(condition.Column)
-				cleanOp := qb.sanitizeOperator(condition.Operator)
-				if cleanCol == "" || cleanOp == "" {
-					// 非法列名/操作符 fail-closed
-					sql.WriteString("1 = 0")
-					continue
-				}
-				sql.WriteString(fmt.Sprintf("%s %s %s", cleanCol, cleanOp, placeholder))
-				args = append(args, condition.Value)
-				argIndex++
-			}
+			condSQL, condArgs := qb.renderCondition(condition, argIndex)
+			sql.WriteString(condSQL)
+			args = append(args, condArgs...)
+			argIndex += len(condArgs)
 		}
 	}
 
@@ -2228,33 +2186,10 @@ func (qb *QueryBuilder) buildDeleteSQL() (string, []interface{}) {
 				sql.WriteString(" " + condition.Logic + " ")
 			}
 
-			if condition.Raw != "" {
-				processedSQL := qb.processPlaceholders(condition.Raw, argIndex)
-				sql.WriteString(processedSQL)
-				if len(condition.Values) > 0 {
-					args = append(args, condition.Values...)
-					argIndex += len(condition.Values)
-				}
-			} else if sub, ok := condition.Value.(*QueryBuilder); ok {
-				// 值是子查询：以 ? 风格构建后按当前方言重编号内联
-				subSQL, subArgs := subQuestionSQL(sub)
-				processedSQL := qb.processPlaceholders(subSQL, argIndex)
-				sql.WriteString(fmt.Sprintf("%s %s (%s)", condition.Column, condition.Operator, processedSQL))
-				args = append(args, subArgs...)
-				argIndex += len(subArgs)
-			} else {
-				placeholder := qb.buildPlaceholder(argIndex)
-				cleanCol := qb.sanitizeColumn(condition.Column)
-				cleanOp := qb.sanitizeOperator(condition.Operator)
-				if cleanCol == "" || cleanOp == "" {
-					// 非法列名/操作符 fail-closed
-					sql.WriteString("1 = 0")
-					continue
-				}
-				sql.WriteString(fmt.Sprintf("%s %s %s", cleanCol, cleanOp, placeholder))
-				args = append(args, condition.Value)
-				argIndex++
-			}
+			condSQL, condArgs := qb.renderCondition(condition, argIndex)
+			sql.WriteString(condSQL)
+			args = append(args, condArgs...)
+			argIndex += len(condArgs)
 		}
 	}
 
@@ -3517,19 +3452,10 @@ func (qb *QueryBuilder) incrementDecrement(field, op string, amount ...int) (int
 				sqlText.WriteString(" " + logic + " ")
 			}
 
-			if where.Raw != "" {
-				processedSQL := qb.processPlaceholders(where.Raw, argIndex)
-				sqlText.WriteString(processedSQL)
-				if len(where.Values) > 0 {
-					args = append(args, where.Values...)
-					argIndex += len(where.Values)
-				}
-			} else {
-				placeholder := qb.buildPlaceholder(argIndex)
-				sqlText.WriteString(fmt.Sprintf("%s %s %s", where.Column, where.Operator, placeholder))
-				args = append(args, where.Value)
-				argIndex++
-			}
+			condSQL, condArgs := qb.renderCondition(where, argIndex)
+			sqlText.WriteString(condSQL)
+			args = append(args, condArgs...)
+			argIndex += len(condArgs)
 		}
 	}
 

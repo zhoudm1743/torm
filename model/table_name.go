@@ -81,6 +81,35 @@ func SetSingularTable(singular bool) {
 	globalTableNameConfig.SingularTable = singular
 }
 
+// resolveModelTableName 统一的模型表名解析（全库唯一实现）：
+// GetTableName -> TableName -> 类型名蛇形，逐级判空回落。
+// 此前同样的链分散在 parseModelMeta / getTableNameFromModel / 关系解析 / AutoMigrate 等处，
+// 是"修一漏一"的温床（嵌入 BaseModel 提升的空方法曾多处短路自定义实现）。
+// 注意：本函数不应用全局表名配置（复数化等），需要配置的入口请用 ResolveTableName。
+func resolveModelTableName(model interface{}) string {
+	if model == nil {
+		return ""
+	}
+	if getter, ok := model.(interface{ GetTableName() string }); ok {
+		if name := getter.GetTableName(); name != "" {
+			return name
+		}
+	}
+	if tabler, ok := model.(Tabler); ok {
+		if name := tabler.TableName(); name != "" {
+			return name
+		}
+	}
+	t := reflect.TypeOf(model)
+	for t.Kind() == reflect.Ptr {
+		t = t.Elem()
+	}
+	if t.Name() == "" || t.Name() == "BaseModel" {
+		return ""
+	}
+	return toSnakeCase(t.Name())
+}
+
 // ResolveTableName 解析表名
 // 优先级：
 // 1. 模型实现的GetTableName()方法（优先，因为这是自定义方法）
@@ -185,20 +214,10 @@ func TableNameFromType(t reflect.Type) string {
 	// 创建零值实例
 	instance := reflect.New(t).Interface()
 
-	// GetTableName -> TableName 判空回落：内嵌 BaseModel 提升的空实现返回空串，
-	// 无判空会短路类型名推断（与 ResolveTableName 优先级保持一致）
-	if getter, ok := instance.(interface{ GetTableName() string }); ok {
-		if name := getter.GetTableName(); name != "" {
-			return applyTableNameConfig(name)
-		}
+	// 统一解析链（GetTableName -> TableName -> 类型推断，判空回落）
+	if name := resolveModelTableName(instance); name != "" {
+		return applyTableNameConfig(name)
 	}
-	if tabler, ok := instance.(Tabler); ok {
-		if name := tabler.TableName(); name != "" {
-			return applyTableNameConfig(name)
-		}
-	}
-
-	// 从类型名推断
 	return applyTableNameConfig(toSnakeCase(t.Name()))
 }
 

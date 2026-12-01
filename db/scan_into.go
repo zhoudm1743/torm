@@ -225,48 +225,11 @@ func assignScanValue(field reflect.Value, value interface{}) error {
 		return nil
 	}
 
-	switch field.Kind() {
-	case reflect.String:
-		field.SetString(toStringValue(value))
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		n, err := toInt64Value(value)
-		if err != nil {
-			return err
-		}
-		field.SetInt(n)
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		n, err := toInt64Value(value)
-		if err != nil {
-			return err
-		}
-		field.SetUint(uint64(n))
-	case reflect.Float32, reflect.Float64:
-		f, err := toFloat64Value(value)
-		if err != nil {
-			return err
-		}
-		field.SetFloat(f)
-	case reflect.Bool:
-		b, err := toBoolValue(value)
-		if err != nil {
-			return err
-		}
-		field.SetBool(b)
-	case reflect.Struct:
-		if field.Type() == reflect.TypeOf(time.Time{}) {
-			t, err := toTimeValue(value)
-			if err != nil {
-				return err
-			}
-			field.Set(reflect.ValueOf(t))
-		} else {
-			return fmt.Errorf("不支持的结构体字段类型 %s", field.Type())
-		}
-	default:
-		return fmt.Errorf("不支持的字段类型 %s", field.Type())
-	}
-	return nil
+	// 基础类型转换与 map 路径（struct_map.go setFieldValue）统一，
+	// 避免两套转换规则漂移（修一漏一温床）
+	return setFieldValue(field, value)
 }
+
 
 func toStringValue(value interface{}) string {
 	switch v := value.(type) {

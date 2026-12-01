@@ -870,15 +870,8 @@ func getTableNameFromType(t reflect.Type) string {
 	if t.Kind() == reflect.Struct {
 		// 创建一个临时实例来获取正确的表名
 		instance := reflect.New(t).Interface()
-		if baseModeler, ok := instance.(interface{ GetTableName() string }); ok {
-			if tableName := baseModeler.GetTableName(); tableName != "" {
-				return tableName
-			}
-		}
-		if tabler, ok := instance.(Tabler); ok {
-			if tableName := tabler.TableName(); tableName != "" {
-				return tableName
-			}
+		if tableName := resolveModelTableName(instance); tableName != "" {
+			return tableName
 		}
 	}
 
