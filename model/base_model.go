@@ -68,6 +68,9 @@ type BaseModel struct {
 	// modelCtx 模型级上下文（WithContext 设置），用于查询与 Ctx 感知钩子
 	modelCtx context.Context
 
+	// tx 模型级事务（InTransaction 设置）：Save/Find/Delete 走该事务
+	tx db.TxInterface
+
 	// 外层结构体实例（通过 NewModel(struct) 传入时记录），
 	// 用于把 Save/Delete 等钩子派发到用户自定义实现；
 	// 零值结构体直接调用提升方法时无法获取外层实例，钩子不触发
@@ -236,6 +239,13 @@ func (m *BaseModel) WithContext(ctx context.Context) *BaseModel {
 	return m
 }
 
+// InTransaction 绑定模型到事务：后续 Save/Find/Delete 在该事务内执行。
+// 事务内使用模型必须绑定，否则模型会另取连接（MySQL/PG 下脱离事务、SQLite 单连接下死锁）。
+func (m *BaseModel) InTransaction(tx db.TxInterface) *BaseModel {
+	m.tx = tx
+	return m
+}
+
 // SetTable 设置表名
 func (m *BaseModel) SetTable(tableName string) *BaseModel {
 	m.config.TableName = tableName
@@ -368,6 +378,9 @@ func (m *BaseModel) RawQuery() (*db.QueryBuilder, error) {
 	query := db.NewQueryBuilder(m.config.Connection)
 	if m.modelCtx != nil {
 		query = query.WithContext(m.modelCtx)
+	}
+	if m.tx != nil {
+		query = query.InTransaction(m.tx)
 	}
 
 	// 绑定模型实例以支持访问器处理

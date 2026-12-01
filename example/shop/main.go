@@ -1,0 +1,290 @@
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/zhoudm1743/torm"
+)
+
+// 场景演练 runner：模拟真实业务操作流，每一步都断言结果。
+// 用法: go run ./example/shop [-driver sqlite|mysql|postgres|sqlserver]
+
+type runner struct {
+	shop   *Shop
+	passed int
+	failed int
+}
+
+func (r *runner) check(name string, ok bool, detail string) {
+	if ok {
+		r.passed++
+		fmt.Printf("  ✓ %s\n", name)
+	} else {
+		r.failed++
+		fmt.Printf("  ✗ %-30s %s\n", name, detail)
+	}
+}
+
+func main() {
+	driver := flag.String("driver", "sqlite", "sqlite|mysql|postgres|sqlserver")
+	flag.Parse()
+
+	presets := map[string]torm.Config{
+		"sqlite":    {Driver: "sqlite", Database: ":memory:", Options: map[string]string{"_pragma": "busy_timeout(5000)"}},
+		"mysql":     {Driver: "mysql", Host: "127.0.0.1", Port: 3306, Username: "gofast", Password: "gofast123", Database: "gofast_test"},
+		"postgres":  {Driver: "postgres", Host: "127.0.0.1", Port: 5432, Username: "gofast", Password: "gofast123", Database: "gofast_test"},
+		"sqlserver": {Driver: "sqlserver", Host: "127.0.0.1", Port: 1433, Username: "sa", Password: "YourStrong!Passw0rd", Database: "torm_e2e"},
+	}
+	cfg, ok := presets[*driver]
+	if !ok {
+		fmt.Println("未知驱动:", *driver)
+		return
+	}
+	torm.SetLogger(torm.NewSilentLogger())
+	if err := torm.AddConnection("default", &cfg); err != nil {
+		fmt.Println("连接配置失败:", err)
+		return
+	}
+	defer torm.CloseAllConnections()
+
+	fmt.Printf("═══ shop 实战演练 (%s) ═══\n", *driver)
+
+	// 0. Dry Run 迁移预览
+	conn, _ := torm.DB("default")
+	am := torm.NewAutoMigrator(conn)
+	am.SetDryRun(true)
+	type dummy struct{}
+	_ = dummy{}
+	dryModels := []interface{}{&User{}, &Product{}, &Order{}, &OrderItem{}, &PointAccount{}, &AuditLog{}}
+	for _, m := range dryModels {
+		if tbl := tableOf(m); tbl != "" {
+			am.MigrateModel(m, tbl)
+		}
+	}
+	r := &runner{shop: &Shop{driver: *driver}}
+	fmt.Printf("  [DryRun] 迁移预览 %d 条 DDL（未执行）\n", len(am.DryRunStatements()))
+
+	// 1. 建表（SQL Server 的 migration 模块未支持，用手写 DDL）
+	if *driver == "sqlserver" {
+		for _, ddl := range sqlserverDDL() {
+			if _, err := torm.RawExec(ddl); err != nil {
+				fmt.Println("建表失败:", err)
+				return
+			}
+		}
+	} else if err := torm.AutoMigrate(&User{}, &Product{}, &Order{}, &OrderItem{}, &PointAccount{}, &AuditLog{}); err != nil {
+		fmt.Println("迁移失败:", err)
+		return
+	}
+	clean()
+
+	// 2. 注册（Ctx 审计钩子）
+	u1, err := r.shop.Register("alice", "alice@shop.com")
+	r.check("注册 alice", err == nil, fmt.Sprint(err))
+	u2, err := r.shop.Register("bob", "bob@shop.com")
+	r.check("注册 bob", err == nil, fmt.Sprint(err))
+	_, err = r.shop.Register("alice2", "alice@shop.com")
+	r.check("重复邮箱被拒", err != nil && err.Error() == "邮箱已被注册", fmt.Sprint(err))
+	audits, _ := torm.Table("shop_audit").Count()
+	r.check("审计日志=2(钩子触发)", audits == 2, fmt.Sprintf("audits=%d", audits))
+
+	// 3. 商品上架（泛型批量）+ 改价（UPSERT）
+	_, err = r.shop.ImportProducts([]Product{
+		{SKU: "P001", Name: "手机", Price: 299900, Stock: 10},
+		{SKU: "P002", Name: "耳机", Price: 39900, Stock: 50},
+		{SKU: "P003", Name: "充电器", Price: 9900, Stock: 100},
+	})
+	r.check("批量上架3件", err == nil, fmt.Sprint(err))
+	err = r.shop.ChangePrice("P001", "手机Pro", 279900) // 已存在 → 改价
+	r.check("UPSERT 改价", err == nil, fmt.Sprint(err))
+	p1, _ := torm.Table("shop_products").Where("sku", "=", "P001").First()
+	r.check("改价生效", toInt(p1["price"]) == 279900, fmt.Sprintf("price=%v", p1["price"]))
+	err = r.shop.ChangePrice("P004", "新品", 100) // 不存在 → 插入
+	cnt, _ := torm.Table("shop_products").Count()
+	r.check("UPSERT 插入新品", err == nil && cnt == 4, fmt.Sprintf("cnt=%d", cnt))
+
+	// 4. 下单（事务+锁+扣库存+快照+明细）
+	oid1, err := r.shop.PlaceOrder(u1.GetKey().(int64), map[int64]int{pidOf("P001"): 2, pidOf("P002"): 1})
+	r.check("下单成功", err == nil, fmt.Sprint(err))
+	if err != nil {
+		fmt.Println("下单失败，终止后续场景")
+		return
+	}
+	stock, _ := torm.Table("shop_products").Where("sku", "=", "P001").Pluck("stock")
+	r.check("库存扣减 10→8", len(stock) == 1 && toInt(stock[0]) == 8, fmt.Sprintf("stock=%v", stock))
+	orderRow, _ := torm.Table("shop_orders").Where("id", "=", oid1.GetKey()).First()
+	snapOK := false
+	switch sv := orderRow["snapshot"].(type) {
+	case map[string]interface{}:
+		snapOK = len(sv) == 2
+	case string:
+		var m map[string]interface{}
+		snapOK = json.Unmarshal([]byte(sv), &m) == nil && len(m) == 2
+	case []byte:
+		var m map[string]interface{}
+		snapOK = json.Unmarshal(sv, &m) == nil && len(m) == 2
+	}
+	r.check("JSON快照写入", snapOK, fmt.Sprintf("snap=%v", orderRow["snapshot"]))
+
+	// 5. 库存不足下单失败（事务回滚）
+	_, err = r.shop.PlaceOrder(u2.GetKey().(int64), map[int64]int{pidOf("P001"): 999})
+	r.check("库存不足拒单", err != nil, fmt.Sprint(err))
+	stock, _ = torm.Table("shop_products").Where("sku", "=", "P001").Pluck("stock")
+	r.check("拒单后库存不变", toInt(stock[0]) == 8, fmt.Sprintf("stock=%v", stock))
+
+	// 6. 支付（状态机+余额扣减+积分UPSERT）
+	err = r.shop.PayOrder(oid1.GetKey().(int64), u1.GetKey().(int64), toInt(orderRow["total"]))
+	r.check("支付成功", err == nil, fmt.Sprint(err))
+	err = r.shop.PayOrder(oid1.GetKey().(int64), u1.GetKey().(int64), 100)
+	r.check("重复支付被拒", err != nil, fmt.Sprint(err))
+	paidRow, _ := torm.Table("shop_orders").Where("id", "=", oid1.GetKey()).First()
+	r.check("PaidAt 指针字段回填", paidRow["paid_at"] != nil, fmt.Sprintf("paid_at=%v", paidRow["paid_at"]))
+	points, _ := torm.Table("shop_points").Where("user_id", "=", u1.GetKey()).Pluck("points")
+	r.check("积分累计", len(points) == 1 && toInt(points[0]) > 0, fmt.Sprintf("points=%v", points))
+
+	// 7. 并发抢购（防超卖）：5 goroutine 抢 3 件
+	torm.Table("shop_products").Where("sku", "=", "P003").Update(map[string]interface{}{"stock": 3})
+	var wg sync.WaitGroup
+	success := make(chan bool, 5)
+	errs := make(chan error, 5)
+	for i := 0; i < 5; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := r.shop.PlaceOrder(u2.GetKey().(int64), map[int64]int{pidOf("P003"): 1})
+			success <- (err == nil)
+			errs <- err
+		}()
+	}
+	wg.Wait()
+	close(success)
+	close(errs)
+	wins := 0
+	for s := range success {
+		if s {
+			wins++
+		}
+	}
+	var errList []string
+	for e := range errs {
+		if e != nil {
+			errList = append(errList, e.Error())
+		}
+	}
+	r.check("并发抢3件: 成交=3", wins == 3, fmt.Sprintf("wins=%d errs=%v", wins, errList))
+	stock, _ = torm.Table("shop_products").Where("sku", "=", "P003").Pluck("stock")
+	r.check("库存归0不为负", toInt(stock[0]) == 0, fmt.Sprintf("stock=%v", stock))
+
+	// 8. 报表（退款前）：热销榜 / 大额订单(子查询) / 订单数(SelectSub) / Union
+	hot, err := r.shop.HotProducts(2)
+	r.check("热销榜(聚合+Having)", err == nil && len(hot) >= 1, fmt.Sprint(err))
+	big, err := r.shop.BigOrders()
+	r.check("大额订单(值子查询)", err == nil && len(big) >= 1, fmt.Sprint(err))
+	counts, err := r.shop.UserOrderCounts()
+	r.check("用户订单数(SelectSub)", err == nil && len(counts) == 2, fmt.Sprint(err))
+	finished, err := r.shop.FinishedOrders()
+	r.check("完成订单(UNION)", err == nil && len(finished) >= 1, fmt.Sprint(err))
+
+	// 9. 退款（保存点恢复库存）
+	r.shop.RefundOrder(oid1.GetKey().(int64))
+	stock, _ = torm.Table("shop_products").Where("sku", "=", "P001").Pluck("stock")
+	r.check("退款回补库存 8→10", toInt(stock[0]) == 10, fmt.Sprintf("stock=%v", stock))
+	refunded, _ := torm.Table("shop_orders").Where("id", "=", oid1.GetKey()).Pluck("status")
+	r.check("订单状态=refunded", len(refunded) == 1 && refunded[0] == "refunded", fmt.Sprintf("%v", refunded))
+
+	// 9. 软删除注销/恢复
+	cancelErr := r.shop.CancelUser(u2.GetKey().(int64))
+	visible, _ := torm.Table("shop_users").WhereNull("deleted_at").Count()
+	r.check("注销后可见用户=1", cancelErr == nil && visible == 1, fmt.Sprintf("err=%v visible=%d", cancelErr, visible))
+	r.shop.RestoreUser(u2.GetKey().(int64))
+	visible, _ = torm.Table("shop_users").WhereNull("deleted_at").Count()
+	r.check("恢复后可见用户=2", visible == 2, fmt.Sprintf("visible=%d", visible))
+
+	// 10. 订单列表：分页 + Clause 筛选
+	page, err := r.shop.OrderList(u1.GetKey().(int64), "pending", 1)
+	r.check("订单分页查询", err == nil && page.Total >= 0, fmt.Sprint(err))
+
+	// 12. 缓存：命中 + 改价失效
+	d1, _ := r.shop.ProductDetail(pidOf("P001"))
+	cpErr := r.shop.ChangePrice("P001", "手机Pro", 260000)
+	direct, _ := torm.Table("shop_products").Where("sku", "=", "P001").First()
+	clearErr := torm.ClearCacheByTags("products")
+	d2, _ := r.shop.ProductDetail(pidOf("P001"))
+	r.check("缓存失效后读到新价", cpErr == nil && clearErr == nil && toInt(direct["price"]) == 260000 && toInt(d2["price"]) == 260000,
+		fmt.Sprintf("cpErr=%v clearErr=%v db=%v d1=%v d2=%v", cpErr, clearErr, direct["price"], d1["price"], d2["price"]))
+
+	// 13. 类型化读取（指针字段 + Scanner）
+	type OrderDTO struct {
+		ID      int64      `json:"id" torm:"column:id"`
+		OrderNo string     `json:"order_no"`
+		Status  string     `json:"status"`
+		Total   int        `json:"total"`
+		PaidAt  *time.Time `json:"paid_at"`
+	}
+	var orders []OrderDTO
+	err = torm.Table("shop_orders").OrderBy("id", "ASC").GetMany(&orders)
+	r.check("GetMany 类型化(含*time.Time)", err == nil && len(orders) >= 2, fmt.Sprint(err))
+
+	fmt.Printf("──────────────────────────────\n")
+	fmt.Printf("  通过 %d  失败 %d\n", r.passed, r.failed)
+	if r.failed > 0 {
+		return
+	}
+	fmt.Println("  shop 实战演练全部通过")
+}
+
+func pidOf(sku string) int64 {
+	v, _ := torm.Table("shop_products").Where("sku", "=", sku).Pluck("id")
+	if len(v) == 0 {
+		return -1
+	}
+	switch n := v[0].(type) {
+	case int64:
+		return n
+	case int:
+		return int64(n)
+	}
+	return -1
+}
+
+func sqlserverDDL() []string {
+	tbl := func(name, body string) string {
+		return "IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='" + name + "' AND xtype='U') CREATE TABLE " + name + " " + body
+	}
+	return []string{
+		tbl("shop_users", "(id INT IDENTITY(1,1) PRIMARY KEY, username NVARCHAR(50) UNIQUE, email NVARCHAR(100) UNIQUE, balance INT DEFAULT 0, status NVARCHAR(20) DEFAULT 'active', deleted_at DATETIME2, created_at BIGINT)"),
+		tbl("shop_products", "(id INT IDENTITY(1,1) PRIMARY KEY, sku NVARCHAR(50) UNIQUE, name NVARCHAR(100), price INT, stock INT DEFAULT 0, status NVARCHAR(20) DEFAULT 'on')"),
+		tbl("shop_orders", "(id INT IDENTITY(1,1) PRIMARY KEY, order_no NVARCHAR(40) UNIQUE, user_id BIGINT, status NVARCHAR(20) DEFAULT 'pending', total INT DEFAULT 0, snapshot NVARCHAR(MAX), paid_at DATETIME2, created_at BIGINT)"),
+		tbl("shop_order_items", "(id INT IDENTITY(1,1) PRIMARY KEY, order_id BIGINT, product_id BIGINT, qty INT, price INT)"),
+		tbl("shop_points", "(id INT IDENTITY(1,1) PRIMARY KEY, user_id BIGINT UNIQUE, points INT DEFAULT 0)"),
+		tbl("shop_audit", "(id INT IDENTITY(1,1) PRIMARY KEY, action NVARCHAR(50), detail NVARCHAR(200))"),
+	}
+}
+
+func tableOf(m interface{}) string {
+	switch m.(type) {
+	case *User:
+		return "shop_users"
+	case *Product:
+		return "shop_products"
+	case *Order:
+		return "shop_orders"
+	case *OrderItem:
+		return "shop_order_items"
+	case *PointAccount:
+		return "shop_points"
+	case *AuditLog:
+		return "shop_audit"
+	}
+	return ""
+}
+
+func clean() {
+	for _, t := range []string{"shop_users", "shop_products", "shop_orders", "shop_order_items", "shop_points", "shop_audit"} {
+		torm.Table(t).Delete()
+	}
+}

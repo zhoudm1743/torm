@@ -2339,8 +2339,8 @@ func (qb *QueryBuilder) convertDatabaseValue(value interface{}) interface{} {
 	case bool:
 		return v
 	case string:
-		// 字符串原样返回；不做Base64自动解码，
-		// 纯字母数字的文本（如随机名称）是合法Base64，自动解码会破坏数据
+		// 字符串原样返回：不做Base64自动解码（纯字母数字文本是合法Base64），
+		// 也不做JSON自动解析（保持类型稳定，JSON字段请用实现sql.Scanner的类型读取）
 		return v
 	case time.Time:
 		return v

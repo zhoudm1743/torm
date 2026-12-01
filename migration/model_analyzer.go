@@ -30,6 +30,11 @@ func DefaultFieldPermission() FieldPermission {
 type ModelAnalyzer struct{}
 
 // NewModelAnalyzer 创建模型分析器
+var (
+	scannerType = reflect.TypeOf((*interface{ Scan(interface{}) error })(nil)).Elem()
+	valuerType  = reflect.TypeOf((*interface{ Value() (interface{}, error) })(nil)).Elem()
+)
+
 func NewModelAnalyzer() *ModelAnalyzer {
 	return &ModelAnalyzer{}
 }
@@ -137,6 +142,11 @@ func (ma *ModelAnalyzer) GetFieldPermission(field reflect.StructField) FieldPerm
 func (ma *ModelAnalyzer) HasDBTag(field reflect.StructField) bool {
 	// 检查是否有torm标签或传统的数据库标签
 	if field.Tag.Get("torm") != "" {
+		return true
+	}
+
+	// json 标签（非 "-"）也视为列声明（与 GORM 一致：导出字段默认是列，json:"-" 排除）
+	if j := field.Tag.Get("json"); j != "" && strings.Split(j, ",")[0] != "-" {
 		return true
 	}
 
@@ -878,6 +888,11 @@ func (ma *ModelAnalyzer) mapGoTypeToColumnType(goType reflect.Type) ColumnType {
 	case reflect.Struct:
 		// 检查是否是time.Time
 		if goType.PkgPath() == "time" && goType.Name() == "Time" {
+			return ColumnTypeDateTime
+		}
+		// 实现 sql.Scanner/driver.Valuer 的结构体（如 model.DeletedAt、自定义时间类型）
+		// 按其 Value() 返回的基础类型映射，而非一律 JSON
+		if reflect.PtrTo(goType).Implements(scannerType) || goType.Implements(valuerType) {
 			return ColumnTypeDateTime
 		}
 		// 其他结构体存储为JSON

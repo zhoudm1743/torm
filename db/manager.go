@@ -298,10 +298,14 @@ func (m *DbManager) SetCache(cache CacheInterface) {
 	m.cache = cache
 }
 
-// GetCache 获取缓存
+// GetCache 获取缓存（未显式设置时回落到包级默认缓存，
+// 与查询构建器的缓存写入路径保持同一实例，否则 ClearCacheByTags 会清错对象）
 func (m *DbManager) GetCache() CacheInterface {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+	if m.cache == nil {
+		return GetDefaultCache()
+	}
 	return m.cache
 }
 

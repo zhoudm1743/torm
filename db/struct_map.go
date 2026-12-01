@@ -28,6 +28,9 @@ func structFieldColumn(field reflect.StructField) string {
 	if field.PkgPath != "" {
 		return "" // 未导出字段
 	}
+	if field.Anonymous {
+		return "" // 嵌入结构体（如 BaseModel）不作为列
+	}
 	if t := field.Tag.Get("torm"); t != "" {
 		for _, part := range strings.Split(t, ",") {
 			part = strings.TrimSpace(part)

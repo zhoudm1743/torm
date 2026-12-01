@@ -103,7 +103,11 @@ func (j JSONField) Value() (driver.Value, error) {
 	if j == nil {
 		return nil, nil
 	}
-	return json.Marshal(j)
+	b, err := json.Marshal(j)
+	if err != nil {
+		return nil, err
+	}
+	return string(b), nil // string 而非 []byte：避免 SQL Server 将字节按 UTF-16 误解码
 }
 
 // JSONArray JSON数组类型
@@ -134,7 +138,11 @@ func (j JSONArray) Value() (driver.Value, error) {
 	if j == nil {
 		return nil, nil
 	}
-	return json.Marshal(j)
+	b, err := json.Marshal(j)
+	if err != nil {
+		return nil, err
+	}
+	return string(b), nil
 }
 
 // DeletedAt 软删除时间类型
