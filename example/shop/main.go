@@ -771,7 +771,7 @@ func main() {
 	// 60. 缓存统计准确性
 	statsCache := torm.GetDefaultCache()
 	statsCache.Set("shop:stat", 1, time.Minute)
-	statsCache.Get("shop:stat") // hit
+	statsCache.Get("shop:stat")      // hit
 	statsCache.Get("shop:stat_miss") // miss
 	if st, ok := statsCache.(interface{ Stats() map[string]interface{} }); ok {
 		s := st.Stats()
