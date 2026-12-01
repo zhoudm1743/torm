@@ -5,7 +5,7 @@ import (
 	"sync"
 )
 
-// 表名命名策略（GORM 风格，全局配置，用户决定单复数）：
+// 表名命名策略（全局配置，由用户决定单复数）：
 // 此前复数化逻辑在 db/migration 各有一份实现，model 层则完全不复数化，
 // 且 model 的 SingularTable 配置是从未生效的死代码 —— 现统一收口到本文件。
 //
@@ -15,7 +15,7 @@ import (
 
 var (
 	namingMu       sync.RWMutex
-	namingSingular = false // 默认复数（与 GORM 一致：User -> users）
+	namingSingular = false // 默认复数（User -> users）
 	namingPrefix   string
 	namingSuffix   string
 )

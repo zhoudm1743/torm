@@ -10,7 +10,7 @@ import (
 )
 
 // ============================================================================
-// 访问器和修改器支持 - 与GORM兼容的字段获取器/设置器
+// 访问器和修改器支持 - 字段获取器/设置器
 // ============================================================================
 
 // AccessorMutator 访问器/修改器接口
@@ -58,7 +58,7 @@ func (p *ModelAccessorProcessor) ProcessSetData(data map[string]interface{}) map
 }
 
 // ============================================================================
-// 字段权限控制 - 与GORM兼容
+// 字段权限控制
 // ============================================================================
 
 // FieldPermission 字段权限
@@ -157,10 +157,10 @@ func parseFieldPermissions(model interface{}) map[string]*FieldPermissionInfo {
 			parsePermissionFromTag(tormTag, info)
 		}
 
-		// 解析gorm标签中的权限设置（兼容GORM）
-		gormTag := field.Tag.Get("gorm")
-		if gormTag != "" {
-			parsePermissionFromTag(gormTag, info)
+		// 解析兼容标签中的权限设置
+		compatTag := field.Tag.Get("gorm")
+		if compatTag != "" {
+			parsePermissionFromTag(compatTag, info)
 		}
 
 		perms[columnName] = info
@@ -171,7 +171,7 @@ func parseFieldPermissions(model interface{}) map[string]*FieldPermissionInfo {
 
 // parsePermissionFromTag 从标签解析权限
 func parsePermissionFromTag(tag string, info *FieldPermissionInfo) {
-	// 使用分号分隔（GORM格式）或逗号分隔（torm格式）
+	// 使用分号分隔或逗号分隔
 	var parts []string
 	if strings.Contains(tag, ";") {
 		parts = strings.Split(tag, ";")

@@ -1732,7 +1732,7 @@ func (u *User) GetTableName() string {
 }
 ```
 
-### 表名命名策略（GORM 风格，可配置）
+### 表名命名策略（可配置）
 
 当模型没有显式实现 `TableName()` / `GetTableName()` 时，TORM 按统一规则推断表名：
 **类型名 → 蛇形 → 复数化（默认）→ 加前后缀**。查询侧、模型侧、迁移侧使用同一实现（`db.InferTableName`），结果一致。
@@ -1740,7 +1740,7 @@ func (u *User) GetTableName() string {
 ```go
 import "github.com/zhoudm1743/torm"
 
-// 默认复数：User → users（与 GORM 一致）
+// 默认复数：User → users
 torm.SetSingularTable(true)  // 切换为单数：User → user
 torm.SetTablePrefix("t_")    // 表名前缀：User → t_users
 torm.SetTableSuffix("_x")    // 表名后缀：User → users_x
@@ -2526,7 +2526,7 @@ err := db.Transaction(func(tx db.TransactionInterface) error {
 
 ## ⏱ 时间字段精度与自定义格式 (v1.4.1+)
 
-`auto_create_time` / `auto_update_time` 支持精度后缀与自定义格式（GORM 兼容命名）：
+`auto_create_time` / `auto_update_time` 支持精度后缀与自定义格式：
 
 ```go
 type Order struct {
@@ -7316,7 +7316,7 @@ fmt.Printf("TORM 版本: %s\n", torm.GetVersion())
 ## [未发布]
 
 ### 变更（行为）
-- **表名命名策略统一为 GORM 风格**：推断逻辑收敛为单一实现 `db.InferTableName`（此前 db/migration/model 三处各有一份且单/复数规则不一致）。默认**复数化**（`User → users`），可用 `torm.SetSingularTable(true)` 切回单数，另支持 `torm.SetTablePrefix/SetTableSuffix`。显式 `TableName()/GetTableName()` 永不受配置影响。注意：模型层（AutoMigrate/模型元数据）此前默认为单数推断，未显式指定表名的存量模型迁移表名会发生变化；显式表名的项目不受影响。配置变更会自动清空模型元数据缓存立即生效。
+- **表名命名策略统一**：推断逻辑收敛为单一实现 `db.InferTableName`（此前 db/migration/model 三处各有一份且单/复数规则不一致）。默认**复数化**（`User → users`），可用 `torm.SetSingularTable(true)` 切回单数，另支持 `torm.SetTablePrefix/SetTableSuffix`。显式 `TableName()/GetTableName()` 永不受配置影响。注意：模型层（AutoMigrate/模型元数据）此前默认为单数推断，未显式指定表名的存量模型迁移表名会发生变化；显式表名的项目不受影响。配置变更会自动清空模型元数据缓存立即生效。
 - 删除 db/migration 两处重复 pluralize 实现
 
 ## [v1.6.0] - 2026-12-01
@@ -7358,7 +7358,7 @@ fmt.Printf("TORM 版本: %s\n", torm.GetVersion())
 ## [v1.4.1] - 2026-11-29
 
 ### 新增
-- 时间字段支持精度档位：`:milli` / `:nano` / `:unix` / `:unixmilli` / `:unixnano`（GORM 兼容命名）
+- 时间字段支持精度档位：`:milli` / `:nano` / `:unix` / `:unixmilli` / `:unixnano`
 - 时间字段支持自定义格式：`:format=Go时间布局`（如 `auto_create_time:format=2006-01-02`）
 - int/int64 时间字段按精度写 Unix 秒/毫秒/纳秒戳；string 字段按精度或自定义布局格式化
 

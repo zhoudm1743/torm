@@ -43,7 +43,7 @@ var (
 	globalTableNameConfig = TableNameConfig{
 		Prefix:        "",
 		Suffix:        "",
-		SingularTable: false, // 默认复数表名（GORM 风格，可用 SetSingularTable(true) 切换）
+		SingularTable: false, // 默认复数表名（可用 SetSingularTable(true) 切换）
 	}
 	tableNameConfigMutex sync.RWMutex
 )
@@ -124,7 +124,7 @@ func resolveModelTableName(model interface{}) string {
 	if t.Name() == "" || t.Name() == "BaseModel" {
 		return ""
 	}
-	// 推断走全局命名策略（单复数由用户配置，GORM 风格，默认复数）
+	// 推断走全局命名策略（单复数由用户配置，默认复数）
 	return db.InferTableName(t.Name())
 }
 

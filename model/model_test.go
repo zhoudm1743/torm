@@ -1194,13 +1194,13 @@ func TestInferTimestampFields(t *testing.T) {
 	}
 }
 
-// gormStyleUser 只定义 TableName()（GORM 风格）的模型
-type gormStyleUser struct {
+// tableNamerUser 只定义 TableName() 的模型
+type tableNamerUser struct {
 	BaseModel
 	ID int `json:"id" torm:"primary_key,auto_increment"`
 }
 
-func (u *gormStyleUser) TableName() string { return "gorm_style_users" }
+func (u *tableNamerUser) TableName() string { return "table_namer_users" }
 
 // plainInferredModel 不定义任何表名方法，靠类型名推断
 type plainInferredModel struct {
@@ -1217,12 +1217,12 @@ func TestGetModelMetaTableName(t *testing.T) {
 		t.Errorf("GetTableName 模型: expected 'test_users', got '%s'", got)
 	}
 
-	// GORM 风格：只定义 TableName()
-	if got := GetModelMeta(&gormStyleUser{}).TableName; got != "gorm_style_users" {
-		t.Errorf("TableName 模型: expected 'gorm_style_users', got '%s'", got)
+	// 只定义 TableName()
+	if got := GetModelMeta(&tableNamerUser{}).TableName; got != "table_namer_users" {
+		t.Errorf("TableName 模型: expected 'table_namer_users', got '%s'", got)
 	}
 
-	// 两者都没有：类型名推断（默认复数，GORM 风格）
+	// 两者都没有：类型名推断（默认复数）
 	if got := GetModelMeta(&plainInferredModel{}).TableName; got != "plain_inferred_models" {
 		t.Errorf("推断表名(复数): expected 'plain_inferred_models', got '%s'", got)
 	}
@@ -1235,30 +1235,30 @@ func TestGetModelMetaTableName(t *testing.T) {
 	}
 
 	// 显式 TableName()/GetTableName() 不受单复数配置影响
-	if got := GetModelMeta(&gormStyleUser{}).TableName; got != "gorm_style_users" {
+	if got := GetModelMeta(&tableNamerUser{}).TableName; got != "table_namer_users" {
 		t.Errorf("显式表名不应被转换: got '%s'", got)
 	}
 }
 
-// gormOnlyModel 只定义 TableName()（GORM 风格），验证 NewModel/关系路径的判空回落
-type gormOnlyModel struct {
+// tableNameOnlyModel 只定义 TableName()，验证 NewModel/关系路径的判空回落
+type tableNameOnlyModel struct {
 	BaseModel
 	ID int `json:"id" torm:"primary_key,auto_increment"`
 }
 
-func (m *gormOnlyModel) TableName() string { return "gorm_only_models" }
+func (m *tableNameOnlyModel) TableName() string { return "table_name_only_models" }
 
 // TestTableNameResolutionFallback 回归：内嵌 BaseModel 提升的空方法不能短路自定义表名
 func TestTableNameResolutionFallback(t *testing.T) {
 	// NewModel 路径（parseModelFromStruct）：TableName() 应被采纳
-	m := NewModel(&gormOnlyModel{})
-	if got := m.GetTableName(); got != "gorm_only_models" {
-		t.Errorf("NewModel TableName 回落: expected 'gorm_only_models', got '%s'", got)
+	m := NewModel(&tableNameOnlyModel{})
+	if got := m.GetTableName(); got != "table_name_only_models" {
+		t.Errorf("NewModel TableName 回落: expected 'table_name_only_models', got '%s'", got)
 	}
 
 	// 关系构造路径（getTableNameFromModel）
-	if got := getTableNameFromModel(&gormOnlyModel{}); got != "gorm_only_models" {
-		t.Errorf("getTableNameFromModel 回落: expected 'gorm_only_models', got '%s'", got)
+	if got := getTableNameFromModel(&tableNameOnlyModel{}); got != "table_name_only_models" {
+		t.Errorf("getTableNameFromModel 回落: expected 'table_name_only_models', got '%s'", got)
 	}
 }
 

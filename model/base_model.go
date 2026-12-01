@@ -252,8 +252,8 @@ func (m *BaseModel) SetTable(tableName string) *BaseModel {
 	return m
 }
 
-// Table 设置表名（GORM兼容方法）
-// 这是SetTable的别名，提供与GORM一致的API
+// Table 设置表名
+// 这是SetTable的别名，提供链式调用风格
 func (m *BaseModel) Table(tableName string) *BaseModel {
 	return m.SetTable(tableName)
 }
@@ -1558,9 +1558,9 @@ func parseTagsIntoConfig(structInstance interface{}, config *ModelConfig) {
 // parseFieldTag 解析单个字段的标签
 // 支持两种格式：
 // - torm格式：使用逗号分隔，如 `torm:"primary_key,auto_increment"`
-// - GORM格式：使用分号分隔，如 `torm:"primaryKey;autoIncrement"`
+// - 分号格式：使用分号分隔，如 `torm:"primaryKey;autoIncrement"`
 func parseFieldTag(field reflect.StructField, tormTag string, config *ModelConfig) {
-	// 检测分隔符：如果包含分号，使用GORM格式；否则使用torm格式
+	// 检测分隔符：包含分号则按分号分隔解析，否则按逗号分隔解析
 	var parts []string
 	if strings.Contains(tormTag, ";") {
 		parts = strings.Split(tormTag, ";")
@@ -1604,7 +1604,7 @@ func getColumnNameFromField(field reflect.StructField) string {
 }
 
 // parseTormKeyValue 解析torm标签的键值对 - 与migration包保持一致
-// 支持GORM兼容的驼峰命名和torm的蛇形命名
+// 支持驼峰命名和蛇形命名两种风格
 func parseTormKeyValue(part string, field reflect.StructField, config *ModelConfig) {
 	kv := strings.SplitN(part, ":", 2)
 	if len(kv) != 2 {
@@ -1616,7 +1616,7 @@ func parseTormKeyValue(part string, field reflect.StructField, config *ModelConf
 
 	switch key {
 	// ============================================================================
-	// 列名相关 - GORM: column, torm: column/db
+	// 列名相关: column/db
 	// ============================================================================
 	case "column", "db":
 		// 自定义列名：column:user_name, db:user_id
@@ -1624,28 +1624,28 @@ func parseTormKeyValue(part string, field reflect.StructField, config *ModelConf
 		// 但我们可以在这里记录以供后续使用
 
 	// ============================================================================
-	// 数据类型相关 - GORM: type, torm: type
+	// 数据类型相关: type
 	// ============================================================================
 	case "type":
 		// 数据库类型：type:varchar, type:decimal等
 		// 模型配置层面不处理具体的数据库类型，这由migration包处理
 
 	// ============================================================================
-	// 序列化器 - GORM: serializer
+	// 序列化器: serializer
 	// ============================================================================
 	case "serializer":
 		// 序列化器：serializer:json, serializer:gob等
 		// 模型配置层面不处理，由migration包处理
 
 	// ============================================================================
-	// 大小相关 - GORM: size, torm: size
+	// 大小相关: size
 	// ============================================================================
 	case "size":
 		// 字段大小：size:50, size:100等
 		// 模型配置层面不处理，由migration包处理
 
 	// ============================================================================
-	// 精度相关 - GORM: precision/scale, torm: precision/scale
+	// 精度相关: precision/scale
 	// ============================================================================
 	case "precision":
 		// 精度：precision:10 (用于decimal类型)
@@ -1656,35 +1656,35 @@ func parseTormKeyValue(part string, field reflect.StructField, config *ModelConf
 		// 模型配置层面不处理，由migration包处理
 
 	// ============================================================================
-	// 默认值 - GORM: default, torm: default
+	// 默认值: default
 	// ============================================================================
 	case "default":
 		// 默认值：default:0, default:'active'等
 		// 模型配置层面不处理，由migration包处理
 
 	// ============================================================================
-	// 注释 - GORM: comment, torm: comment
+	// 注释: comment
 	// ============================================================================
 	case "comment":
 		// 字段注释：comment:'用户名'
 		// 模型配置层面不处理，由migration包处理
 
 	// ============================================================================
-	// 自增步长 - GORM: autoIncrementIncrement
+	// 自增步长: autoIncrementIncrement
 	// ============================================================================
 	case "autoincrementincrement", "auto_increment_increment":
 		// 自增步长：autoIncrementIncrement:5
 		// 模型配置层面不处理，由migration包处理
 
 	// ============================================================================
-	// 嵌入前缀 - GORM: embeddedPrefix
+	// 嵌入前缀: embeddedPrefix
 	// ============================================================================
 	case "embeddedprefix", "embedded_prefix":
 		// 嵌入前缀：embeddedPrefix:author_
 		// 模型配置层面不处理，由migration包处理
 
 	// ============================================================================
-	// 时间戳精度 - GORM: autoCreateTime:nano/milli, autoUpdateTime:nano/milli
+	// 时间戳精度: autoCreateTime:nano/milli, autoUpdateTime:nano/milli
 	// ============================================================================
 	case "autocreatetime", "auto_create_time":
 		// 自动创建时间：autoCreateTime:nano, autoCreateTime:milli
@@ -1697,7 +1697,7 @@ func parseTormKeyValue(part string, field reflect.StructField, config *ModelConf
 		config.UpdatedAtCol = columnName
 
 	// ============================================================================
-	// 索引相关 - GORM: index/uniqueIndex
+	// 索引相关: index/uniqueIndex
 	// ============================================================================
 	case "index":
 		// 带类型的索引：index:btree, index:hash
@@ -1709,7 +1709,7 @@ func parseTormKeyValue(part string, field reflect.StructField, config *ModelConf
 		// 模型配置层面不处理，由migration包处理
 
 	// ============================================================================
-	// 检查约束 - GORM: check
+	// 检查约束: check
 	// ============================================================================
 	case "check":
 		// 检查约束：check:age > 0
@@ -1742,7 +1742,7 @@ func parseTormKeyValue(part string, field reflect.StructField, config *ModelConf
 		// 模型配置层面不处理，由migration包处理
 
 	// ============================================================================
-	// 字段权限 - GORM: <-:create/<-:update/<-:false/->:false
+	// 字段权限: <-:create/<-:update/<-:false/->:false
 	// ============================================================================
 	case "<-":
 		// 写入权限：<-:create, <-:update, <-:false
@@ -1757,20 +1757,20 @@ func parseTormKeyValue(part string, field reflect.StructField, config *ModelConf
 }
 
 // parseTormFlagAdvanced 解析torm标签的标志 - 扩展版本
-// 支持GORM兼容的驼峰命名和torm的蛇形命名
+// 支持驼峰命名和蛇形命名两种风格
 func parseTormFlagAdvanced(flag string, field reflect.StructField, config *ModelConfig) {
 	flagLower := strings.ToLower(flag)
 	columnName := getColumnNameFromField(field)
 
 	switch flagLower {
 	// ============================================================================
-	// 主键相关 - GORM: primaryKey, torm: primary_key
+	// 主键相关: primaryKey/primary_key
 	// ============================================================================
 	case "primary_key", "pk", "primary", "primarykey":
 		config.PrimaryKey = columnName
 
 	// ============================================================================
-	// 自增相关 - GORM: autoIncrement, torm: auto_increment
+	// 自增相关: autoIncrement/auto_increment
 	// ============================================================================
 	case "auto_increment", "autoincrement", "auto_inc", "autoinc":
 		// 自增字段 - 这通常与primary_key一起使用
@@ -1778,33 +1778,33 @@ func parseTormFlagAdvanced(flag string, field reflect.StructField, config *Model
 		// auto_increment的具体处理在迁移时由migration包负责
 
 	// ============================================================================
-	// 时间戳相关 - GORM: autoCreateTime/autoUpdateTime, torm: auto_create_time/auto_update_time
+	// 时间戳相关: autoCreateTime/auto_create_time, autoUpdateTime/auto_update_time
 	// ============================================================================
 	case "auto_create_time", "create_time", "created_at", "auto_created_at",
 		"autocreate_time", "autocreatetime", "auto_create", "autocreate",
-		"autocreatetime:nano", "autocreatetime:milli": // GORM支持纳秒/毫秒
+		"autocreatetime:nano", "autocreatetime:milli": // 支持纳秒/毫秒
 		config.CreatedAtCol = columnName
 
 	case "auto_update_time", "update_time", "updated_at", "auto_updated_at",
 		"autoupdate_time", "autoupdatetime", "auto_update", "autoupdate",
-		"autoupdatetime:nano", "autoupdatetime:milli": // GORM支持纳秒/毫秒
+		"autoupdatetime:nano", "autoupdatetime:milli": // 支持纳秒/毫秒
 		config.UpdatedAtCol = columnName
 
 	// ============================================================================
-	// 软删除相关 - GORM: softDelete, torm: soft_delete
+	// 软删除相关: softDelete/soft_delete
 	// ============================================================================
 	case "soft_delete", "soft_deletes", "deleted_at", "softdelete", "softdeletes":
 		config.DeletedAtCol = columnName
 		config.SoftDeletes = true
 
 	// ============================================================================
-	// 唯一约束 - GORM: unique, torm: unique
+	// 唯一约束: unique
 	// ============================================================================
 	case "unique", "uniq", "uniqueindex":
 		// 唯一索引 - 由migration包处理
 
 	// ============================================================================
-	// 非空约束 - GORM: not null, torm: not_null
+	// 非空约束: not null/not_null
 	// ============================================================================
 	case "not_null", "not null", "notnull", "not_nil", "notnil":
 		// 非空约束 - 由migration包处理
@@ -1813,13 +1813,13 @@ func parseTormFlagAdvanced(flag string, field reflect.StructField, config *Model
 		// 可空约束 - 由migration包处理
 
 	// ============================================================================
-	// 嵌入结构体 - GORM: embedded/embeddedPrefix
+	// 嵌入结构体: embedded/embeddedPrefix
 	// ============================================================================
 	case "embedded":
 		// 嵌入结构体 - 由migration包处理
 
 	// ============================================================================
-	// 索引相关 - GORM: index/uniqueIndex
+	// 索引相关: index/uniqueIndex
 	// ============================================================================
 	case "index", "idx":
 		// 普通索引 - 由migration包处理
@@ -1849,7 +1849,7 @@ func parseTormFlagAdvanced(flag string, field reflect.StructField, config *Model
 		// JSON字段标记 - 由migration包处理
 
 	// ============================================================================
-	// 字段权限相关 - GORM: <-:create/<-:update/<-:false/->:false/-
+	// 字段权限相关: <-:create/<-:update/<-:false/->:false/-
 	// ============================================================================
 	case "readonly", "read_only", "immutable":
 		// 只读字段标记 - 由accessor.go处理

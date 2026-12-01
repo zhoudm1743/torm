@@ -531,9 +531,9 @@ func IsJSONField(field reflect.StructField) bool {
 		return true
 	}
 
-	// 检查gorm标签
-	gormTag := field.Tag.Get("gorm")
-	if containsJSONTag(gormTag) {
+	// 检查兼容标签
+	compatTag := field.Tag.Get("gorm")
+	if containsJSONTag(compatTag) {
 		return true
 	}
 
@@ -553,7 +553,7 @@ func IsJSONField(field reflect.StructField) bool {
 	switch fieldType.Kind() {
 	case reflect.Map, reflect.Slice:
 		// 检查是否有serializer:json标签
-		if containsSerializerJSON(tormTag) || containsSerializerJSON(gormTag) {
+		if containsSerializerJSON(tormTag) || containsSerializerJSON(compatTag) {
 			return true
 		}
 	}

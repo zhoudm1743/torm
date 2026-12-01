@@ -145,7 +145,7 @@ func (ma *ModelAnalyzer) HasDBTag(field reflect.StructField) bool {
 		return true
 	}
 
-	// json 标签（非 "-"）也视为列声明（与 GORM 一致：导出字段默认是列，json:"-" 排除）
+	// json 标签（非 "-"）也视为列声明（导出字段默认是列，json:"-" 排除）
 	if j := field.Tag.Get("json"); j != "" && strings.Split(j, ",")[0] != "-" {
 		return true
 	}

@@ -3,7 +3,7 @@
 ## [未发布]
 
 ### 变更（行为）
-- **表名命名策略统一为 GORM 风格**：推断逻辑收敛为单一实现 `db.InferTableName`（此前 db/migration/model 三处各有一份且单/复数规则不一致）。默认**复数化**（`User → users`），可用 `torm.SetSingularTable(true)` 切回单数，另支持 `torm.SetTablePrefix/SetTableSuffix`。显式 `TableName()/GetTableName()` 永不受配置影响。注意：模型层（AutoMigrate/模型元数据）此前默认为单数推断，未显式指定表名的存量模型迁移表名会发生变化；显式表名的项目不受影响。配置变更会自动清空模型元数据缓存立即生效。
+- **表名命名策略统一**：推断逻辑收敛为单一实现 `db.InferTableName`（此前 db/migration/model 三处各有一份且单/复数规则不一致）。默认**复数化**（`User → users`），可用 `torm.SetSingularTable(true)` 切回单数，另支持 `torm.SetTablePrefix/SetTableSuffix`。显式 `TableName()/GetTableName()` 永不受配置影响。注意：模型层（AutoMigrate/模型元数据）此前默认为单数推断，未显式指定表名的存量模型迁移表名会发生变化；显式表名的项目不受影响。配置变更会自动清空模型元数据缓存立即生效。
 - 删除 db/migration 两处重复 pluralize 实现
 
 ## [v1.6.0] - 2026-12-01
@@ -45,7 +45,7 @@
 ## [v1.4.1] - 2026-11-29
 
 ### 新增
-- 时间字段支持精度档位：`:milli` / `:nano` / `:unix` / `:unixmilli` / `:unixnano`（GORM 兼容命名）
+- 时间字段支持精度档位：`:milli` / `:nano` / `:unix` / `:unixmilli` / `:unixnano`
 - 时间字段支持自定义格式：`:format=Go时间布局`（如 `auto_create_time:format=2006-01-02`）
 - int/int64 时间字段按精度写 Unix 秒/毫秒/纳秒戳；string 字段按精度或自定义布局格式化
 

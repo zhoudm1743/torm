@@ -32,7 +32,7 @@ go run ./example/shop -driver sqlserver   # SQL Server
 
 - InsertMany 把嵌入的 BaseModel 序列化成列（structFieldColumn 跳过匿名嵌入）
 - 模型在事务内另取连接：MySQL/PG 脱离事务、SQLite 单连接死锁（新增 BaseModel.InTransaction）
-- 迁移分析器忽略仅有 json 标签的字段（列缺失；现与 GORM 一致：导出字段默认是列）
+- 迁移分析器忽略仅有 json 标签的字段（列缺失；现规则：导出字段默认是列）
 - DeletedAt 等 Scanner/Valuer 结构体被映射成 JSON 列（MySQL 报 Invalid JSON text；现映射 DATETIME）
 - 缓存双实例：ClearCacheByTags 清的是管理器 nil 缓存，查询写入的是包级默认缓存（GetCache 回落统一）
 - JSONField.Value 返回 []byte 在 SQL Server NVARCHAR 列乱码（改返回 string）

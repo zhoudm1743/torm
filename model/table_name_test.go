@@ -233,7 +233,7 @@ func TestBaseModelTableMethods(t *testing.T) {
 		t.Errorf("Expected 'custom_users', got '%s'", model.GetTableName())
 	}
 
-	// 测试Table（GORM兼容方法）
+	// 测试Table（SetTable 的别名方法）
 	model.Table("another_users")
 	if model.GetTableName() != "another_users" {
 		t.Errorf("Expected 'another_users', got '%s'", model.GetTableName())

@@ -48,7 +48,7 @@ func (u *User) GetTableName() string {
 }
 ```
 
-### 表名命名策略（GORM 风格，可配置）
+### 表名命名策略（可配置）
 
 当模型没有显式实现 `TableName()` / `GetTableName()` 时，TORM 按统一规则推断表名：
 **类型名 → 蛇形 → 复数化（默认）→ 加前后缀**。查询侧、模型侧、迁移侧使用同一实现（`db.InferTableName`），结果一致。
@@ -56,7 +56,7 @@ func (u *User) GetTableName() string {
 ```go
 import "github.com/zhoudm1743/torm"
 
-// 默认复数：User → users（与 GORM 一致）
+// 默认复数：User → users
 torm.SetSingularTable(true)  // 切换为单数：User → user
 torm.SetTablePrefix("t_")    // 表名前缀：User → t_users
 torm.SetTableSuffix("_x")    // 表名后缀：User → users_x
@@ -842,7 +842,7 @@ err := db.Transaction(func(tx db.TransactionInterface) error {
 
 ## ⏱ 时间字段精度与自定义格式 (v1.4.1+)
 
-`auto_create_time` / `auto_update_time` 支持精度后缀与自定义格式（GORM 兼容命名）：
+`auto_create_time` / `auto_update_time` 支持精度后缀与自定义格式：
 
 ```go
 type Order struct {
