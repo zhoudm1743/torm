@@ -157,12 +157,6 @@ func parseFieldPermissions(model interface{}) map[string]*FieldPermissionInfo {
 			parsePermissionFromTag(tormTag, info)
 		}
 
-		// 解析兼容标签中的权限设置
-		compatTag := field.Tag.Get("gorm")
-		if compatTag != "" {
-			parsePermissionFromTag(compatTag, info)
-		}
-
 		perms[columnName] = info
 	}
 
