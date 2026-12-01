@@ -294,6 +294,13 @@ var (
 // =============================================================================
 
 var (
+	// SetSingularTable 表名推断单复数（GORM 风格，默认复数 User->users；true 则单数）
+	// 变更后自动清空模型元数据缓存
+	SetSingularTable = model.SetSingularTable
+	// SetTablePrefix / SetTableSuffix 推断表名的前后缀
+	SetTablePrefix = model.SetTablePrefix
+	SetTableSuffix = model.SetTableSuffix
+
 	NewDbManager           = db.NewDbManager
 	NewDbManagerWithLogger = db.NewDbManagerWithLogger
 	DefaultManager         = db.DefaultManager

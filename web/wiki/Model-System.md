@@ -48,6 +48,25 @@ func (u *User) GetTableName() string {
 }
 ```
 
+### 表名命名策略（GORM 风格，可配置）
+
+当模型没有显式实现 `TableName()` / `GetTableName()` 时，TORM 按统一规则推断表名：
+**类型名 → 蛇形 → 复数化（默认）→ 加前后缀**。查询侧、模型侧、迁移侧使用同一实现（`db.InferTableName`），结果一致。
+
+```go
+import "github.com/zhoudm1743/torm"
+
+// 默认复数：User → users（与 GORM 一致）
+torm.SetSingularTable(true)  // 切换为单数：User → user
+torm.SetTablePrefix("t_")    // 表名前缀：User → t_users
+torm.SetTableSuffix("_x")    // 表名后缀：User → users_x
+```
+
+注意：
+
+- 显式 `TableName()` / `GetTableName()` 的返回值**永远不会**被复数化或加前后缀
+- 修改命名配置会清空模型元数据缓存，对后续所有推断立即生效
+
 ### 基础使用
 
 ```go

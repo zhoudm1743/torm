@@ -1355,10 +1355,8 @@ func (am *AutoMigrator) getTableName(model interface{}) string {
 		modelType = modelType.Elem()
 	}
 
-	// 将结构体名转换为蛇形命名并复数化
-	name := modelType.Name()
-	snakeName := am.toSnakeCase(name)
-	return am.pluralize(snakeName)
+	// 从类型名推断（走全局命名策略）
+	return db.InferTableName(modelType.Name())
 }
 
 // toSnakeCase 将驼峰命名转换为蛇形命名
@@ -1382,42 +1380,6 @@ func (am *AutoMigrator) toSnakeCase(str string) string {
 		}
 	}
 	return result.String()
-}
-
-// pluralize 将单数名词转换为复数形式
-func (am *AutoMigrator) pluralize(word string) string {
-	if word == "" {
-		return ""
-	}
-
-	// 特殊情况
-	specialCases := map[string]string{
-		"person":   "people",
-		"child":    "children",
-		"user":     "users",
-		"product":  "products",
-		"category": "categories",
-	}
-
-	if plural, exists := specialCases[word]; exists {
-		return plural
-	}
-
-	// 一般规则
-	if strings.HasSuffix(word, "s") || strings.HasSuffix(word, "sh") ||
-		strings.HasSuffix(word, "ch") || strings.HasSuffix(word, "x") ||
-		strings.HasSuffix(word, "z") {
-		return word + "es"
-	}
-
-	if strings.HasSuffix(word, "y") && len(word) > 1 {
-		prevChar := word[len(word)-2]
-		if prevChar != 'a' && prevChar != 'e' && prevChar != 'i' && prevChar != 'o' && prevChar != 'u' {
-			return word[:len(word)-1] + "ies"
-		}
-	}
-
-	return word + "s"
 }
 
 // DropIndex 删除索引

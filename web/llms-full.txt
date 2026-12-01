@@ -67,8 +67,6 @@ row, _ := torm.Table("users").Where("id", "=", id).First()
 - [完整文档（单文件，适合一次性摄入）](llms-full.txt)
 - [GitHub 仓库](https://github.com/zhoudm1743/torm)：源码、e2e 测试（14 级别 × 4 数据库）、docker/e2e-compose.yml
 
----
-
 <!-- SOURCE: web/wiki/Home.md -->
 
 # TORM
@@ -194,12 +192,12 @@ func main() {
 
 ##  版本信息
 
-当前版本: **v1.4.1**
+当前版本: **v1.6.0**
 
 ```go
 import "github.com/zhoudm1743/torm"
 
-fmt.Println(torm.GetVersion()) // 输出: 1.4.1
+fmt.Println(torm.GetVersion()) // 输出: 1.6.0
 ```
 
 ##  相关链接
@@ -207,8 +205,6 @@ fmt.Println(torm.GetVersion()) // 输出: 1.4.1
 - **GitHub**: [github.com/zhoudm1743/torm](https://github.com/zhoudm1743/torm)
 - **官方文档**: [torm.site](http://torm.site)
 - **问题反馈**: [GitHub Issues](https://github.com/zhoudm1743/torm/issues)
-
----
 
 <!-- SOURCE: web/wiki/Installation.md -->
 
@@ -368,8 +364,6 @@ CGO_ENABLED=0 go build
 - [快速开始](Quick-Start) - 5分钟上手 TORM
 - [配置文档](Configuration) - 详细配置选项
 - [查询构建器](Query-Builder) - SQL 查询构建
-
----
 
 <!-- SOURCE: web/wiki/Quick-Start.md -->
 
@@ -674,8 +668,6 @@ err := userModel.AutoMigrate(&User{})
 - [模型系统](Model-System) - 深入模型设计
 - [关联关系](Relationships) - 模型间关联
 - [事务处理](Transactions) - 事务管理
-
----
 
 <!-- SOURCE: web/wiki/Configuration.md -->
 
@@ -1092,8 +1084,6 @@ torm.AddConnection("default", &torm.Config{
     SlowQueryThreshold: 200, // 毫秒；超过以 Warn 级别记录，不受 LogQueries 开关影响
 })
 ```
-
----
 
 <!-- SOURCE: web/wiki/Query-Builder.md -->
 
@@ -1690,8 +1680,6 @@ torm.Table("users AS a").Join("users AS b", "a.id", "<", "b.id")  // JOIN 支持
 - WHERE 列名清洗 + 操作符白名单，非法输入 fail-closed
 - `Where("col", "IS", nil)` 渲染为 `IS NULL`（不生成占位符）
 
----
-
 <!-- SOURCE: web/wiki/Model-System.md -->
 
 # 模型系统
@@ -1743,6 +1731,25 @@ func (u *User) GetTableName() string {
     return "users"
 }
 ```
+
+### 表名命名策略（GORM 风格，可配置）
+
+当模型没有显式实现 `TableName()` / `GetTableName()` 时，TORM 按统一规则推断表名：
+**类型名 → 蛇形 → 复数化（默认）→ 加前后缀**。查询侧、模型侧、迁移侧使用同一实现（`db.InferTableName`），结果一致。
+
+```go
+import "github.com/zhoudm1743/torm"
+
+// 默认复数：User → users（与 GORM 一致）
+torm.SetSingularTable(true)  // 切换为单数：User → user
+torm.SetTablePrefix("t_")    // 表名前缀：User → t_users
+torm.SetTableSuffix("_x")    // 表名后缀：User → users_x
+```
+
+注意：
+
+- 显式 `TableName()` / `GetTableName()` 的返回值**永远不会**被复数化或加前后缀
+- 修改命名配置会清空模型元数据缓存，对后续所有推断立即生效
 
 ### 基础使用
 
@@ -2585,8 +2592,6 @@ q.WithScanMode(db.ScanStrict)  // 默认 ScanLenient
 - sql.Scanner 自定义类型（DeletedAt/JSONField 等）：走类型的 Scan 实现
 - driver.Valuer 类型写入由 database/sql 自动处理
 
----
-
 <!-- SOURCE: web/wiki/Relationships.md -->
 
 # 关联关系
@@ -3289,8 +3294,6 @@ func (u *User) Roles() *model.BelongsToMany {
 
 `Attach` 写入 `user_id=当前用户ID, role_id=传入ID`。v1.4.0 之前实现与此相反，升级后请检查已有调用。
 
----
-
 <!-- SOURCE: web/wiki/Transactions.md -->
 
 # 事务处理
@@ -3930,8 +3933,6 @@ torm.Transaction(func(tx torm.TransactionInterface) error {
     return m.Save()
 })
 ```
-
----
 
 <!-- SOURCE: web/wiki/Migrations.md -->
 
@@ -4605,8 +4606,6 @@ am.MigrateModel(&User{}, "users")
 stmts := am.DryRunStatements()  // 预览 DDL，未执行
 ```
 
----
-
 <!-- SOURCE: web/wiki/Caching.md -->
 
 # 缓存系统
@@ -5176,8 +5175,6 @@ func monitorCache() {
 
 `ClearCacheByTags` 此前清的是管理器未初始化的缓存实例（查询写入的是包级默认缓存），标签失效从未生效；现已统一为同一实例。
 
----
-
 <!-- SOURCE: web/wiki/Database-Support.md -->
 
 # 数据库支持
@@ -5400,8 +5397,6 @@ query.WhereIn("status", []interface{}{"active", "pending", "approved"})
 - [配置文档](Configuration) - 详细配置选项
 - [快速开始](Quick-Start) - 快速上手指南
 - [查询构建器](Query-Builder) - SQL 查询构建
-
----
 
 <!-- SOURCE: web/wiki/API-Reference.md -->
 
@@ -5899,8 +5894,6 @@ err := model.AutoMigrate(&User{}, &Post{}, &Comment{})
 - [缓存系统](Caching) - 缓存系统用法
 - [数据迁移](Migrations) - 迁移系统用法
 
----
-
 <!-- SOURCE: web/wiki/Examples.md -->
 
 # 示例代码
@@ -6330,8 +6323,6 @@ torm.EnableSQLLogging()
 - [事务处理](Transactions) - 事务管理
 - [缓存系统](Caching) - 缓存策略
 
----
-
 <!-- SOURCE: web/wiki/Best-Practices.md -->
 
 # 最佳实践
@@ -6680,8 +6671,6 @@ if isProduction {
 - [性能优化](Performance) - 性能优化技巧
 - [安全指南](Troubleshooting) - 安全性最佳实践
 
----
-
 <!-- SOURCE: web/wiki/Performance.md -->
 
 # 性能优化
@@ -6841,8 +6830,6 @@ fmt.Printf("SQL: %s, Args: %v\n", sql, args)
 - [查询构建器](Query-Builder) - 查询优化技巧
 - [缓存系统](Caching) - 缓存策略
 - [配置文档](Configuration) - 连接池配置
-
----
 
 <!-- SOURCE: web/wiki/Logging.md -->
 
@@ -7038,8 +7025,6 @@ user := map[string]interface{}{
 - [配置文档](Configuration) - 日志配置选项
 - [性能优化](Performance) - 日志性能优化
 - [故障排除](Troubleshooting) - 日志相关问题
-
----
 
 <!-- SOURCE: web/wiki/Troubleshooting.md -->
 
@@ -7324,11 +7309,15 @@ fmt.Printf("TORM 版本: %s\n", torm.GetVersion())
 - [日志系统](Logging) - 日志配置
 - [性能优化](Performance) - 性能问题排查
 
----
-
 <!-- SOURCE: web/wiki/Changelog.md -->
 
 # 更新日志
+
+## [未发布]
+
+### 变更（行为）
+- **表名命名策略统一为 GORM 风格**：推断逻辑收敛为单一实现 `db.InferTableName`（此前 db/migration/model 三处各有一份且单/复数规则不一致）。默认**复数化**（`User → users`），可用 `torm.SetSingularTable(true)` 切回单数，另支持 `torm.SetTablePrefix/SetTableSuffix`。显式 `TableName()/GetTableName()` 永不受配置影响。注意：模型层（AutoMigrate/模型元数据）此前默认为单数推断，未显式指定表名的存量模型迁移表名会发生变化；显式表名的项目不受影响。配置变更会自动清空模型元数据缓存立即生效。
+- 删除 db/migration 两处重复 pluralize 实现
 
 ## [v1.6.0] - 2026-12-01
 
@@ -7581,8 +7570,6 @@ go mod tidy
 ---
 
 ** 如有升级问题，请查看 [故障排除文档](Troubleshooting) 或联系 zhoudm1743@163.com**
-
----
 
 <!-- SOURCE: web/wiki/Contributing.md -->
 

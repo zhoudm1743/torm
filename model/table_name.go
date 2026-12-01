@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+
+	"github.com/zhoudm1743/torm/db"
 )
 
 // ============================================================================
@@ -41,7 +43,7 @@ var (
 	globalTableNameConfig = TableNameConfig{
 		Prefix:        "",
 		Suffix:        "",
-		SingularTable: true, // 默认使用单数表名
+		SingularTable: false, // 默认复数表名（GORM 风格，可用 SetSingularTable(true) 切换）
 	}
 	tableNameConfigMutex sync.RWMutex
 )
@@ -62,6 +64,8 @@ func GetTableNameConfig() TableNameConfig {
 
 // SetTablePrefix 设置全局表名前缀
 func SetTablePrefix(prefix string) {
+	db.SetTablePrefix(prefix)
+	clearModelMetaCache()
 	tableNameConfigMutex.Lock()
 	defer tableNameConfigMutex.Unlock()
 	globalTableNameConfig.Prefix = prefix
@@ -69,6 +73,8 @@ func SetTablePrefix(prefix string) {
 
 // SetTableSuffix 设置全局表名后缀
 func SetTableSuffix(suffix string) {
+	db.SetTableSuffix(suffix)
+	clearModelMetaCache()
 	tableNameConfigMutex.Lock()
 	defer tableNameConfigMutex.Unlock()
 	globalTableNameConfig.Suffix = suffix
@@ -77,9 +83,18 @@ func SetTableSuffix(suffix string) {
 // SetSingularTable 设置单数表名模式
 // 注意：当前 applyTableNameConfig 仅应用前缀/后缀，单复数转换尚未实现（保留配置） 设置是否使用单数表名
 func SetSingularTable(singular bool) {
+	db.SetSingularTable(singular)
+	clearModelMetaCache()
 	tableNameConfigMutex.Lock()
 	defer tableNameConfigMutex.Unlock()
 	globalTableNameConfig.SingularTable = singular
+}
+
+// clearModelMetaCache 清空模型元数据缓存（命名策略变更后必须重建）
+func clearModelMetaCache() {
+	modelRegistry.Lock()
+	defer modelRegistry.Unlock()
+	modelRegistry.models = make(map[reflect.Type]*ModelMeta)
 }
 
 // resolveModelTableName 统一的模型表名解析（全库唯一实现）：
@@ -91,6 +106,7 @@ func resolveModelTableName(model interface{}) string {
 	if model == nil {
 		return ""
 	}
+	// 显式 TableName()/GetTableName() 永不转换（用户明确指定）
 	if getter, ok := model.(interface{ GetTableName() string }); ok {
 		if name := getter.GetTableName(); name != "" {
 			return name
@@ -108,7 +124,8 @@ func resolveModelTableName(model interface{}) string {
 	if t.Name() == "" || t.Name() == "BaseModel" {
 		return ""
 	}
-	return toSnakeCase(t.Name())
+	// 推断走全局命名策略（单复数由用户配置，GORM 风格，默认复数）
+	return db.InferTableName(t.Name())
 }
 
 // ResolveTableName 解析表名

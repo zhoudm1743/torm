@@ -1222,9 +1222,21 @@ func TestGetModelMetaTableName(t *testing.T) {
 		t.Errorf("TableName 模型: expected 'gorm_style_users', got '%s'", got)
 	}
 
-	// 两者都没有：类型名推断
+	// 两者都没有：类型名推断（默认复数，GORM 风格）
+	if got := GetModelMeta(&plainInferredModel{}).TableName; got != "plain_inferred_models" {
+		t.Errorf("推断表名(复数): expected 'plain_inferred_models', got '%s'", got)
+	}
+
+	// 用户决定单复数：SetSingularTable(true) 后推断为单数
+	SetSingularTable(true)
+	defer SetSingularTable(false)
 	if got := GetModelMeta(&plainInferredModel{}).TableName; got != "plain_inferred_model" {
-		t.Errorf("推断表名: expected 'plain_inferred_model', got '%s'", got)
+		t.Errorf("推断表名(单数): expected 'plain_inferred_model', got '%s'", got)
+	}
+
+	// 显式 TableName()/GetTableName() 不受单复数配置影响
+	if got := GetModelMeta(&gormStyleUser{}).TableName; got != "gorm_style_users" {
+		t.Errorf("显式表名不应被转换: got '%s'", got)
 	}
 }
 
