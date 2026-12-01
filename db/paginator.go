@@ -361,7 +361,9 @@ func (qb *QueryBuilder) Paginate(page, perPage int) (*SimplePagination, error) {
 		to = int(total)
 	}
 
-	// 获取分页数据
+	// 获取分页数据（Limit/Offset 用后恢复，避免污染复用的 builder）
+	prevLimit, prevOffset := qb.limitCount, qb.offsetCount
+	defer func() { qb.limitCount, qb.offsetCount = prevLimit, prevOffset }()
 	qb.Limit(perPage).Offset(offset)
 	data, err := qb.Get()
 	if err != nil {

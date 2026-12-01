@@ -870,9 +870,9 @@ func (m *BaseModel) Save() error {
 			return fmt.Errorf("模型更新失败: %w", err)
 		}
 
-		if affected == 0 {
-			return fmt.Errorf("没有找到要更新的记录")
-		}
+		// affected==0 不再视为错误：MySQL 默认 RowsAffected 是 changed 语义，
+		// 重复保存相同值返回 0 是正常现象
+		_ = affected
 
 		m.SyncOriginal()
 

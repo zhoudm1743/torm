@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"sort"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -454,6 +455,9 @@ func (qb *QueryBuilder) Where(args ...interface{}) *QueryBuilder {
 						Values: values,
 						Logic:  "AND",
 					})
+				} else {
+					// 空切片 fail-closed：IN () 语义为假，防止静默退化为无条件全表操作
+					qb.whereConditions = append(qb.whereConditions, WhereCondition{Raw: "1 = 0", Logic: "AND"})
 				}
 			} else {
 				// 普通单值参数
@@ -1027,6 +1031,9 @@ func (qb *QueryBuilder) Get() ([]map[string]interface{}, error) {
 
 // First 获取第一条记录（支持访问器处理）
 func (qb *QueryBuilder) First(dest ...interface{}) (map[string]interface{}, error) {
+	// Limit(1) 用后恢复，避免污染复用的 builder
+	prevLimit := qb.limitCount
+	defer func() { qb.limitCount = prevLimit }()
 	qb.Limit(1)
 	results, err := qb.Get()
 	if err != nil {
@@ -1154,6 +1161,78 @@ func (qb *QueryBuilder) HavingExpr(e Expr) *QueryBuilder {
 	fragment, values := e.build()
 	qb.havingConditions = append(qb.havingConditions, WhereCondition{Raw: fragment, Values: values, Logic: "AND"})
 	return qb
+}
+
+// Pluck 提取单列值列表
+//
+//	ids, _ := torm.Table("users").Where("status", "=", "active").Pluck("id")
+func (qb *QueryBuilder) Pluck(field string) ([]interface{}, error) {
+	rows, err := qb.Clone().Select(field).Get()
+	if err != nil {
+		return nil, err
+	}
+	values := make([]interface{}, 0, len(rows))
+	for _, row := range rows {
+		if v, ok := row[field]; ok {
+			values = append(values, v)
+		}
+	}
+	return values, nil
+}
+
+// FirstOrCreate 查询第一条；不存在则以 attrs 创建并返回
+// 返回 (记录, 是否新建, 错误)
+func (qb *QueryBuilder) FirstOrCreate(attrs map[string]interface{}) (map[string]interface{}, bool, error) {
+	row, err := qb.First()
+	if err == nil {
+		return row, false, nil
+	}
+	if !IsNotFoundError(err) {
+		return nil, false, err
+	}
+	// 合并查询条件中的等值字段
+	data := make(map[string]interface{}, len(attrs)+len(qb.whereConditions))
+	for _, cond := range qb.whereConditions {
+		if cond.Raw == "" && cond.Operator == "=" && cond.Value != nil {
+			data[cond.Column] = cond.Value
+		}
+	}
+	for k, v := range attrs {
+		data[k] = v
+	}
+	if _, err := qb.Insert(data); err != nil {
+		return nil, false, err
+	}
+	pk := "id"
+	if pkGetter, ok := qb.model.(interface{ GetPrimaryKey() string }); ok {
+		if p := pkGetter.GetPrimaryKey(); p != "" {
+			pk = p
+		}
+	}
+	data[pk] = nil
+	created, ferr := qb.Clone().Where(pk, "=", data[pk]).First()
+	if ferr != nil {
+		// 回查失败时返回已插入的数据
+		return data, true, nil
+	}
+	return created, true, nil
+}
+
+// FirstOrInit 查询第一条；不存在时返回合并了 attrs 的未保存记录
+// 返回 (记录, 是否新建, 错误)
+func (qb *QueryBuilder) FirstOrInit(attrs map[string]interface{}) (map[string]interface{}, bool, error) {
+	row, err := qb.First()
+	if err == nil {
+		return row, false, nil
+	}
+	if !IsNotFoundError(err) {
+		return nil, false, err
+	}
+	data := make(map[string]interface{}, len(attrs))
+	for k, v := range attrs {
+		data[k] = v
+	}
+	return data, true, nil
 }
 
 // WithScanMode 设置结构体扫描模式（默认宽松）：
@@ -1412,9 +1491,15 @@ func (qb *QueryBuilder) Insert(data map[string]interface{}) (int64, error) {
 	driverName := qb.getDriverName()
 
 	if driverName == "postgres" {
-		// PostgreSQL使用RETURNING获取ID
+		// PostgreSQL使用RETURNING获取ID（主键列名取模型的主键，缺省 id）
 		if !strings.Contains(sqlStr, "RETURNING") {
-			sqlStr += " RETURNING id"
+			pkCol := "id"
+			if pkGetter, ok := qb.model.(interface{ GetPrimaryKey() string }); ok {
+				if pk := pkGetter.GetPrimaryKey(); pk != "" {
+					pkCol = pk
+				}
+			}
+			sqlStr += " RETURNING " + pkCol
 		}
 
 		var lastID int64
@@ -1433,7 +1518,7 @@ func (qb *QueryBuilder) Insert(data map[string]interface{}) (int64, error) {
 
 		if err != nil {
 			// 如果没有id字段或其他错误，仍然执行插入但返回受影响行数
-			originalSQL := strings.Replace(sqlStr, " RETURNING id", "", 1)
+			originalSQL := sqlStr[:strings.LastIndex(sqlStr, " RETURNING ")]
 			var result interface{}
 
 			if qb.transaction != nil {
@@ -1743,7 +1828,14 @@ func (qb *QueryBuilder) buildSelectSQL() (string, []interface{}) {
 				argIndex += len(subArgs)
 			} else {
 				placeholder := qb.buildPlaceholder(argIndex)
-				sql.WriteString(fmt.Sprintf("%s %s %s", condition.Column, condition.Operator, placeholder))
+				cleanCol := qb.sanitizeColumn(condition.Column)
+				cleanOp := qb.sanitizeOperator(condition.Operator)
+				if cleanCol == "" || cleanOp == "" {
+					// 非法列名/操作符 fail-closed
+					sql.WriteString("1 = 0")
+					continue
+				}
+				sql.WriteString(fmt.Sprintf("%s %s %s", cleanCol, cleanOp, placeholder))
 				args = append(args, condition.Value)
 				argIndex++
 			}
@@ -1791,7 +1883,14 @@ func (qb *QueryBuilder) buildSelectSQL() (string, []interface{}) {
 				argIndex += len(subArgs)
 			} else {
 				placeholder := qb.buildPlaceholder(argIndex)
-				sql.WriteString(fmt.Sprintf("%s %s %s", condition.Column, condition.Operator, placeholder))
+				cleanCol := qb.sanitizeColumn(condition.Column)
+				cleanOp := qb.sanitizeOperator(condition.Operator)
+				if cleanCol == "" || cleanOp == "" {
+					// 非法列名/操作符 fail-closed
+					sql.WriteString("1 = 0")
+					continue
+				}
+				sql.WriteString(fmt.Sprintf("%s %s %s", cleanCol, cleanOp, placeholder))
 				args = append(args, condition.Value)
 				argIndex++
 			}
@@ -1924,10 +2023,16 @@ func (qb *QueryBuilder) buildUpdateSQL(data map[string]interface{}) (string, []i
 
 	setParts := make([]string, 0, len(data))
 	argIndex := 0
-	for column, value := range data {
+	// 排序列名保证 SQL 文本与参数顺序稳定（预编译缓存/日志比对友好）
+	sortedCols := make([]string, 0, len(data))
+	for column := range data {
+		sortedCols = append(sortedCols, column)
+	}
+	sort.Strings(sortedCols)
+	for _, column := range sortedCols {
 		placeholder := qb.buildPlaceholder(argIndex)
 		setParts = append(setParts, column+" = "+placeholder)
-		args = append(args, value)
+		args = append(args, data[column])
 		argIndex++
 	}
 	sql.WriteString(strings.Join(setParts, ", "))
@@ -1957,7 +2062,14 @@ func (qb *QueryBuilder) buildUpdateSQL(data map[string]interface{}) (string, []i
 				argIndex += len(subArgs)
 			} else {
 				placeholder := qb.buildPlaceholder(argIndex)
-				sql.WriteString(fmt.Sprintf("%s %s %s", condition.Column, condition.Operator, placeholder))
+				cleanCol := qb.sanitizeColumn(condition.Column)
+				cleanOp := qb.sanitizeOperator(condition.Operator)
+				if cleanCol == "" || cleanOp == "" {
+					// 非法列名/操作符 fail-closed
+					sql.WriteString("1 = 0")
+					continue
+				}
+				sql.WriteString(fmt.Sprintf("%s %s %s", cleanCol, cleanOp, placeholder))
 				args = append(args, condition.Value)
 				argIndex++
 			}
@@ -2000,7 +2112,14 @@ func (qb *QueryBuilder) buildDeleteSQL() (string, []interface{}) {
 				argIndex += len(subArgs)
 			} else {
 				placeholder := qb.buildPlaceholder(argIndex)
-				sql.WriteString(fmt.Sprintf("%s %s %s", condition.Column, condition.Operator, placeholder))
+				cleanCol := qb.sanitizeColumn(condition.Column)
+				cleanOp := qb.sanitizeOperator(condition.Operator)
+				if cleanCol == "" || cleanOp == "" {
+					// 非法列名/操作符 fail-closed
+					sql.WriteString("1 = 0")
+					continue
+				}
+				sql.WriteString(fmt.Sprintf("%s %s %s", cleanCol, cleanOp, placeholder))
 				args = append(args, condition.Value)
 				argIndex++
 			}
@@ -2705,6 +2824,8 @@ func (qb *QueryBuilder) Model(model interface{}) *QueryBuilder {
 // WhereIn WHERE IN条件
 func (qb *QueryBuilder) WhereIn(field string, values []interface{}) *QueryBuilder {
 	if len(values) == 0 {
+		// 空列表语义为假，fail-closed 防止退化为无条件
+		qb.whereConditions = append(qb.whereConditions, WhereCondition{Raw: "1 = 0", Logic: "AND"})
 		return qb
 	}
 
@@ -2725,6 +2846,7 @@ func (qb *QueryBuilder) WhereIn(field string, values []interface{}) *QueryBuilde
 // WhereNotIn WHERE NOT IN条件
 func (qb *QueryBuilder) WhereNotIn(field string, values []interface{}) *QueryBuilder {
 	if len(values) == 0 {
+		qb.whereConditions = append(qb.whereConditions, WhereCondition{Raw: "1 = 0", Logic: "AND"})
 		return qb
 	}
 
@@ -3016,6 +3138,11 @@ func (qb *QueryBuilder) Find(args ...interface{}) (map[string]interface{}, error
 
 // Last 获取最后一条记录（支持访问器处理）
 func (qb *QueryBuilder) Last() (map[string]interface{}, error) {
+	// 保存并恢复排序，避免反转污染复用的 builder
+	savedOrders := make([]OrderByClause, len(qb.orderByColumns))
+	copy(savedOrders, qb.orderByColumns)
+	defer func() { qb.orderByColumns = savedOrders }()
+
 	// 反转排序以获取最后一条记录
 	if len(qb.orderByColumns) == 0 {
 		// 如果没有排序，默认按id降序

@@ -231,3 +231,68 @@ func TestScanModes(t *testing.T) {
 		t.Errorf("宽松模式不应报错: %v", err)
 	}
 }
+
+func TestPluckAndFirstOrCreate(t *testing.T) {
+	setupGenTable(t)
+	Table("gen_users").Insert(map[string]interface{}{"name": "P1", "age": 21})
+	Table("gen_users").Insert(map[string]interface{}{"name": "P2", "age": 22})
+
+	// Pluck
+	ids, err := Table("gen_users").OrderBy("id", "ASC").Pluck("id")
+	if err != nil || len(ids) != 2 {
+		t.Fatalf("Pluck: err=%v ids=%v", err, ids)
+	}
+	names, _ := Table("gen_users").Where("age", ">=", 22).Pluck("name")
+	if len(names) != 1 || names[0] != "P2" {
+		t.Fatalf("Pluck name: %v", names)
+	}
+
+	// FirstOrCreate：存在→返回既有
+	row, created, err := Table("gen_users").Where("name", "=", "P1").FirstOrCreate(map[string]interface{}{"age": 99})
+	if err != nil || created || row["name"] != "P1" || ageVal(row["age"]) != 21 {
+		t.Fatalf("FirstOrCreate 已存在: err=%v created=%v row=%v", err, created, row)
+	}
+	// 不存在→创建（等值条件并入插入数据）
+	row, created, err = Table("gen_users").Where("name", "=", "P3").FirstOrCreate(map[string]interface{}{"age": 33})
+	if err != nil || !created || row["name"] != "P3" || ageVal(row["age"]) != 33 {
+		t.Fatalf("FirstOrCreate 新建: err=%v created=%v row=%v", err, created, row)
+	}
+	cnt, _ := Table("gen_users").Count()
+	if cnt != 3 {
+		t.Fatalf("创建后 count=%d", cnt)
+	}
+
+	// FirstOrInit：不存在的返回未保存数据
+	initRow, isNew, err := Table("gen_users").Where("name", "=", "P4").FirstOrInit(map[string]interface{}{"age": 44})
+	if err != nil || !isNew || initRow["age"] != 44 {
+		t.Fatalf("FirstOrInit: err=%v isNew=%v row=%v", err, isNew, initRow)
+	}
+	cnt, _ = Table("gen_users").Count()
+	if cnt != 3 {
+		t.Fatalf("FirstOrInit 不应落库 count=%d", cnt)
+	}
+
+	// 空切片 IN fail-closed
+	rows, err := Table("gen_users").Where("id IN (?)", []int{}).Get()
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("空切片应 fail-closed: err=%v rows=%d", err, len(rows))
+	}
+	// First/Paginate 状态不污染
+	q := Table("gen_users")
+	q.First()
+	if q.limitCount != 0 {
+		t.Fatalf("First 污染 limit: %d", q.limitCount)
+	}
+}
+
+func ageVal(v interface{}) int {
+	switch n := v.(type) {
+	case int64:
+		return int(n)
+	case int:
+		return n
+	case float64:
+		return int(n)
+	}
+	return -1
+}

@@ -37,38 +37,10 @@ func scanMetaFor(t reflect.Type) *structScanMeta {
 	return actual.(*structScanMeta)
 }
 
-// scanColumnName 列名解析优先级：torm column 标签 > json 标签 > 字段名蛇形
+// scanColumnName 列名解析与 struct_map.go 的 structFieldColumn 统一
+// （torm column:/db:/- > json > 蛇形，HTTPCode→httpcode 断词规则一致）
 func scanColumnName(field reflect.StructField) string {
-	if tag := field.Tag.Get("torm"); tag != "" {
-		for _, part := range strings.Split(tag, ",") {
-			part = strings.TrimSpace(part)
-			if strings.HasPrefix(part, "column:") {
-				return strings.TrimPrefix(part, "column:")
-			}
-		}
-	}
-	if tag := field.Tag.Get("json"); tag != "" {
-		name := strings.Split(tag, ",")[0]
-		if name != "" && name != "-" {
-			return name
-		}
-	}
-	return snakeCaseName(field.Name)
-}
-
-func snakeCaseName(s string) string {
-	var b strings.Builder
-	for i, r := range s {
-		if r >= 'A' && r <= 'Z' {
-			if i > 0 && (s[i-1] >= 'a' && s[i-1] <= 'z' || i+1 < len(s) && s[i+1] >= 'a' && s[i+1] <= 'z') {
-				b.WriteByte('_')
-			}
-			b.WriteRune(r - 'A' + 'a')
-		} else {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
+	return structFieldColumn(field)
 }
 
 // GetInto 查询并扫描到 *[]T 或 *[]*T
@@ -94,7 +66,7 @@ func (qb *QueryBuilder) GetInto(dest interface{}) error {
 	result := reflect.MakeSlice(sliceVal.Type(), 0, 16)
 	for rows.Next() {
 		elem := reflect.New(elemType)
-		if err := scanRowIntoStruct(rows, cols, elem.Elem(), meta); err != nil {
+		if err := scanRowIntoStruct(rows, cols, elem.Elem(), meta, qb.scanMode); err != nil {
 			return err
 		}
 		if isPtr {
@@ -118,6 +90,8 @@ func (qb *QueryBuilder) FirstInto(dest interface{}) error {
 		return ErrInvalidParameter.WithDetails("FirstInto 需要非空结构体指针")
 	}
 
+	prevLimit := qb.limitCount
+	defer func() { qb.limitCount = prevLimit }()
 	qb.Limit(1)
 	sqlStr, args := qb.buildSelectSQL()
 	rows, err := qb.queryRows(sqlStr, args)
@@ -135,7 +109,7 @@ func (qb *QueryBuilder) FirstInto(dest interface{}) error {
 	}
 
 	meta := scanMetaFor(rv.Elem().Type())
-	if err := scanRowIntoStruct(rows, cols, rv.Elem(), meta); err != nil {
+	if err := scanRowIntoStruct(rows, cols, rv.Elem(), meta, qb.scanMode); err != nil {
 		return err
 	}
 	return rows.Err()
@@ -183,7 +157,7 @@ func validateDest(dest interface{}) (sliceVal reflect.Value, elemType reflect.Ty
 }
 
 // scanRowIntoStruct 整行先扫入暂存，再按类型转换赋值（兼容字符串时间、[]byte 等驱动差异）
-func scanRowIntoStruct(rows *sql.Rows, cols []string, structVal reflect.Value, meta *structScanMeta) error {
+func scanRowIntoStruct(rows *sql.Rows, cols []string, structVal reflect.Value, meta *structScanMeta, mode ScanMode) error {
 	holders := make([]interface{}, len(cols))
 	ptrs := make([]interface{}, len(cols))
 	for i := range holders {
@@ -193,27 +167,55 @@ func scanRowIntoStruct(rows *sql.Rows, cols []string, structVal reflect.Value, m
 		return WrapError(err, ErrCodeQueryFailed, "扫描行失败").
 			WithDetails(fmt.Sprintf("扫描错误: %v", err))
 	}
+	var strictErrs []string
 	for i, col := range cols {
 		fi, ok := meta.fieldByCol[col]
 		if !ok {
+			if mode == ScanStrict {
+				strictErrs = append(strictErrs, fmt.Sprintf("列 %s 无对应结构体字段", col))
+			}
 			continue
 		}
 		if err := assignScanValue(structVal.Field(fi), holders[i]); err != nil {
+			if mode == ScanStrict {
+				strictErrs = append(strictErrs, fmt.Sprintf("列 %s: %v", col, err))
+				continue
+			}
 			return WrapError(err, ErrCodeQueryFailed, "字段赋值失败").
 				WithContext("column", col).
 				WithDetails(fmt.Sprintf("值 %v (%T) 无法赋给字段 %s", holders[i], holders[i], structVal.Type().Field(fi).Name))
 		}
 	}
+	if mode == ScanStrict && len(strictErrs) > 0 {
+		return NewErrorf(ErrCodeInvalidParameter, "严格扫描失败: %s", strings.Join(strictErrs, "; "))
+	}
 	return nil
 }
 
 // assignScanValue 把驱动返回值转换并赋给结构体字段
+// 支持 sql.Scanner 自定义类型与指针字段（自动分配）
 func assignScanValue(field reflect.Value, value interface{}) error {
 	if value == nil {
 		return nil
 	}
 	if !field.CanSet() {
 		return fmt.Errorf("字段不可写")
+	}
+
+	// sql.Scanner 自定义类型优先
+	if field.CanAddr() {
+		if scanner, ok := field.Addr().Interface().(sql.Scanner); ok {
+			return scanner.Scan(value)
+		}
+	}
+	// 指针字段：分配底层值后递归
+	if field.Kind() == reflect.Ptr {
+		elem := reflect.New(field.Type().Elem())
+		if err := assignScanValue(elem.Elem(), value); err != nil {
+			return err
+		}
+		field.Set(elem)
+		return nil
 	}
 
 	// 驱动原生类型直接可赋
