@@ -46,12 +46,12 @@ type Config struct {
 	SSLRootCert string `json:"ssl_root_cert" yaml:"ssl_root_cert"` // SSL根证书文件
 
 	// 其他配置
-	Prefix     string            `json:"prefix" yaml:"prefix"`           // 表前缀
-	Options    map[string]string `json:"options" yaml:"options"`         // 其他选项
-	Debug      bool              `json:"debug" yaml:"debug"`             // 是否开启调试
+	Prefix     string            `json:"prefix" yaml:"prefix"`   // 表前缀
+	Options    map[string]string `json:"options" yaml:"options"` // 其他选项
+	Debug      bool              `json:"debug" yaml:"debug"`     // 是否开启调试
 	LogQueries bool
 	// SlowQueryThreshold 慢查询阈值（毫秒），超过则以 Warn 级别记录；0 表示不启用
-	SlowQueryThreshold int              `json:"log_queries" yaml:"log_queries"` // 是否记录查询日志
+	SlowQueryThreshold int `json:"log_queries" yaml:"log_queries"` // 是否记录查询日志
 }
 
 // DSN 构建数据源名称
