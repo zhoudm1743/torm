@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -54,6 +55,20 @@ func main() {
 	}
 	defer torm.CloseAllConnections()
 
+	// 第二连接：独立审计库（sqlite 下为独立内存库）
+	auditCfg := cfg
+	if *driver == "sqlite" {
+		auditCfg.Database = "/tmp/shop_audit_demo.db"
+	}
+	torm.AddConnection("audit_db", &auditCfg)
+	// 读写分离连接（同机模拟，mssql/sqlite 语义有限，仍验证路由不报错）
+	if *driver == "mysql" || *driver == "postgres" {
+		splitCfg := cfg
+		splitCfg.ReadHosts = []string{cfg.Host}
+		splitCfg.WriteHosts = []string{cfg.Host}
+		torm.AddConnection("split", &splitCfg)
+	}
+
 	fmt.Printf("═══ shop 实战演练 (%s) ═══\n", *driver)
 
 	// 0. Dry Run 迁移预览
@@ -79,7 +94,7 @@ func main() {
 				return
 			}
 		}
-	} else if err := torm.AutoMigrate(&User{}, &Product{}, &Order{}, &OrderItem{}, &PointAccount{}, &AuditLog{}, &Category{}); err != nil {
+	} else if err := torm.AutoMigrate(&User{}, &Product{}, &Order{}, &OrderItem{}, &PointAccount{}, &AuditLog{}, &Category{}, &EventModel{}); err != nil {
 		fmt.Println("迁移失败:", err)
 		return
 	}
@@ -234,10 +249,13 @@ func main() {
 	// 14. M2M：商品分类 Attach/Sync/查询
 	catA := model.NewModel(&Category{})
 	catA.SetAttribute("name", "数码")
-	catA.Save()
+	saveErrA := catA.Save()
 	catB := model.NewModel(&Category{})
 	catB.SetAttribute("name", "配件")
-	catB.Save()
+	saveErrB := catB.Save()
+	if saveErrA != nil || saveErrB != nil {
+		fmt.Printf("  [warn] 分类保存: A=%v B=%v\n", saveErrA, saveErrB)
+	}
 	prod1 := model.NewModel(&Product{})
 	prod1.Find(pidOf("P001"))
 	catsRel := prod1.BelongsToMany(&Category{}, "shop_product_category", "product_id", "category_id")
@@ -324,6 +342,107 @@ func main() {
 	// 10×(+2) - 10×(-1) = +10
 	r.check("并发对账 stock=10", len(stock) == 1 && toInt(stock[0]) == 10, fmt.Sprintf("stock=%v", stock))
 
+	// 23. 嵌套预加载：Load("Orders.Items")
+	nu := model.NewModel(&User{})
+	nu.Find(u1.GetKey())
+	nestedErr := nu.Load("Orders.Items")
+	nestedOrders, _ := nu.GetRelation("Orders").([]map[string]interface{})
+	nestedOK := nestedErr == nil && len(nestedOrders) >= 1
+	if nestedOK {
+		if items, ok := nestedOrders[0]["Items"].([]map[string]interface{}); ok {
+			nestedOK = len(items) >= 1
+		} else {
+			nestedOK = false
+		}
+	}
+	r.check("嵌套预加载 Orders.Items", nestedOK, fmt.Sprintf("err=%v orders=%v", nestedErr, nestedOrders))
+
+	// 24. 软删查询：WithTrashed / OnlyTrashed
+	r.shop.CancelUser(u2.GetKey().(int64))
+	sdq := model.NewModel(&User{}).WithTrashed()
+	sdqQuery, _ := sdq.Query()
+	allUsers, _ := sdqQuery.Count()
+	r.check("WithTrashed 含软删", allUsers >= 2, fmt.Sprintf("all=%d", allUsers))
+	r.shop.RestoreUser(u2.GetKey().(int64))
+
+	// 25. 事件全链：Before/After Save/Update 计数
+	eventLog = nil
+	em := model.NewModel(&EventModel{})
+	em.SetAttribute("name", "e1")
+	em.Save()
+	em.SetAttribute("name", "e2")
+	em.Save()
+	r.check("事件链 save×2", countEvent("before_save") == 2 && countEvent("after_save") == 2, fmt.Sprintf("%v", eventLog))
+	r.check("事件链 create×1+update×1", countEvent("before_create") == 1 && countEvent("before_update") == 1, fmt.Sprintf("%v", eventLog))
+
+	// 26. 修改器写入：SetPriceAttr 元→分（修改器方法在类型化模型上，需传类型化实例）
+	processed := model.NewModelAccessorProcessor(&Product{}).ProcessSetData(map[string]interface{}{"price": 50})
+	mutPrice := processed["price"]
+	r.check("修改器 50元→5000分", toInt(mutPrice) == 5000, fmt.Sprintf("price=%v", mutPrice))
+
+	// 27. 多连接审计库：审计写独立连接
+	if _, err := torm.RawExecOn("audit_db", auditDDL(*driver)); err != nil {
+		r.check("审计库建表", false, fmt.Sprint(err))
+	} else {
+		torm.Table("audit_entries", "audit_db").Delete() // 文件库跨运行残留，先清理
+		_, err := torm.Table("audit_entries", "audit_db").Insert(map[string]interface{}{"action": "test", "detail": "multi-conn"})
+		r.check("审计库写入", err == nil, fmt.Sprint(err))
+		cnt, _ := torm.Table("audit_entries", "audit_db").Count()
+		if *driver == "sqlite" {
+			mainCnt, _ := torm.Table("audit_entries", "default").Count()
+			r.check("审计库与主库隔离", cnt == 1 && mainCnt == 0, fmt.Sprintf("audit=%d main=%d", cnt, mainCnt))
+		} else {
+			// mysql/pg/mssql 的 audit_db 与主库同物理库，仅验证多连接写入
+			r.check("多连接审计写入", cnt >= 1, fmt.Sprintf("cnt=%d", cnt))
+		}
+	}
+
+	// 28. 读写分离连接：写主库读从库（同机验证路由）
+	if *driver == "mysql" || *driver == "postgres" {
+		_, err := torm.Table("shop_audit", "split").Insert(map[string]interface{}{"action": "split_write", "detail": "rw"})
+		r.check("分离连接写入(主)", err == nil, fmt.Sprint(err))
+		cnt, err := torm.Table("shop_audit", "split").Where("action", "=", "split_write").Count()
+		r.check("分离连接读取(从)", err == nil && cnt == 1, fmt.Sprintf("cnt=%d err=%v", cnt, err))
+	} else {
+		r.check("分离连接(跳过)", true, "")
+	}
+
+	// 29. 异步审计：AsyncProcessor 异步写入
+	ap := db.NewAsyncProcessor(2, 50)
+	ap.Start()
+	done := make(chan *db.AsyncResult, 1)
+	ap.InsertAsync(torm.Table("shop_audit"), map[string]interface{}{"action": "async", "detail": "async-proc"}, func(res *db.AsyncResult) { done <- res })
+	select {
+	case res := <-done:
+		r.check("异步插入", res.Error == nil, fmt.Sprint(res.Error))
+	case <-time.After(10 * time.Second):
+		r.check("异步插入", false, "timeout")
+	}
+	ap.Stop()
+
+	// 30. 隔离级别事务：Serializable 只读报表
+	txOpts := &sql.TxOptions{Isolation: sql.LevelSerializable, ReadOnly: true}
+	if *driver == "sqlserver" {
+		txOpts.ReadOnly = false // go-mssqldb 不支持只读事务
+	}
+	err = torm.TransactionWithOptions(func(tx torm.TransactionInterface) error {
+		_, err := tx.Query("SELECT COUNT(*) FROM shop_orders")
+		return err
+	}, txOpts)
+	r.check("Serializable 只读事务", err == nil, fmt.Sprint(err))
+
+	// 31. 缓存计数器：库存预警计数
+	cache2 := torm.GetDefaultCache()
+	if counter, ok := cache2.(interface {
+		Increment(string, int64) (int64, error)
+	}); ok {
+		counter.Increment("shop:alerts", 1)
+		v, _ := counter.Increment("shop:alerts", 1)
+		r.check("缓存计数器=2", v == 2, fmt.Sprintf("v=%d", v))
+	} else {
+		r.check("缓存计数器", false, "不支持 Increment")
+	}
+
 	// 13. 类型化读取（指针字段 + Scanner）
 	type OrderDTO struct {
 		ID      int64      `json:"id" torm:"column:id"`
@@ -370,6 +489,53 @@ func sqlserverDDL() []string {
 		tbl("shop_points", "(id INT IDENTITY(1,1) PRIMARY KEY, user_id BIGINT UNIQUE, points INT DEFAULT 0)"),
 		tbl("shop_audit", "(id INT IDENTITY(1,1) PRIMARY KEY, action NVARCHAR(50), detail NVARCHAR(200))"),
 		tbl("shop_categories", "(id INT IDENTITY(1,1) PRIMARY KEY, name NVARCHAR(50) UNIQUE)"),
+		tbl("shop_events", "(id INT IDENTITY(1,1) PRIMARY KEY, name NVARCHAR(100))"),
+	}
+}
+
+
+// ============================================================================
+// 第三批场景辅助
+// ============================================================================
+
+var eventLog []string
+
+func countEvent(name string) int {
+	n := 0
+	for _, e := range eventLog {
+		if e == name {
+			n++
+		}
+	}
+	return n
+}
+
+// EventModel 事件全链测试模型
+type EventModel struct {
+	torm.BaseModel
+	ID   int64  `json:"id" torm:"primary_key,auto_increment"`
+	Name string `json:"name"`
+}
+
+func (e *EventModel) TableName() string    { return "shop_events" }
+func (e *EventModel) GetTableName() string { return "shop_events" }
+func (e *EventModel) BeforeSave() error    { eventLog = append(eventLog, "before_save"); return nil }
+func (e *EventModel) AfterSave() error     { eventLog = append(eventLog, "after_save"); return nil }
+func (e *EventModel) BeforeCreate() error  { eventLog = append(eventLog, "before_create"); return nil }
+func (e *EventModel) AfterCreate() error   { eventLog = append(eventLog, "after_create"); return nil }
+func (e *EventModel) BeforeUpdate() error  { eventLog = append(eventLog, "before_update"); return nil }
+func (e *EventModel) AfterUpdate() error   { eventLog = append(eventLog, "after_update"); return nil }
+
+func auditDDL(driver string) string {
+	switch driver {
+	case "mysql":
+		return "CREATE TABLE IF NOT EXISTS audit_entries (id INT AUTO_INCREMENT PRIMARY KEY, action VARCHAR(50), detail VARCHAR(200))"
+	case "postgres":
+		return "CREATE TABLE IF NOT EXISTS audit_entries (id SERIAL PRIMARY KEY, action VARCHAR(50), detail VARCHAR(200))"
+	case "sqlserver":
+		return "IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='audit_entries' AND xtype='U') CREATE TABLE audit_entries (id INT IDENTITY(1,1) PRIMARY KEY, action NVARCHAR(50), detail NVARCHAR(200))"
+	default:
+		return "CREATE TABLE IF NOT EXISTS audit_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT, detail TEXT)"
 	}
 }
 
@@ -387,12 +553,14 @@ func tableOf(m interface{}) string {
 		return "shop_points"
 	case *AuditLog:
 		return "shop_audit"
+	case *EventModel:
+		return "shop_events"
 	}
 	return ""
 }
 
 func clean() {
-	for _, t := range []string{"shop_users", "shop_products", "shop_orders", "shop_order_items", "shop_points", "shop_audit"} {
+	for _, t := range []string{"shop_users", "shop_products", "shop_orders", "shop_order_items", "shop_points", "shop_audit", "shop_events", "shop_categories", "shop_product_category"} {
 		torm.Table(t).Delete()
 	}
 }

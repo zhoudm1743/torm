@@ -686,14 +686,16 @@ func (c *HighConcurrencyMemoryCache) Increment(key string, delta int64) (int64, 
 	defer shard.mutex.Unlock()
 
 	item, exists := shard.items[key]
-	if !exists {
-		return 0, fmt.Errorf("key not found")
-	}
-
-	if item.IsExpired() {
-		c.removeItemFromShard(shard, key, item)
-		atomic.AddInt64(&c.totalSize, -1)
-		return 0, fmt.Errorf("key expired")
+	if !exists || item.IsExpired() {
+		// Redis INCR 语义：key 不存在（或已过期）时从 0 开始并创建
+		if exists {
+			c.removeItemFromShard(shard, key, item)
+			atomic.AddInt64(&c.totalSize, -1)
+		}
+		newItem := &CacheItem{Value: delta, AccessTime: time.Now().Unix(), AccessCount: 1}
+		c.addItemToShard(shard, key, newItem)
+		atomic.AddInt64(&c.totalSize, 1)
+		return delta, nil
 	}
 
 	// 尝试转换为int64

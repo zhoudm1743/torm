@@ -23,6 +23,8 @@ const (
 type RelationInterface interface {
 	// GetQuery 获取查询构建器
 	GetQuery() *db.QueryBuilder
+	// NewRelatedModel 创建关联模型的类型化实例（嵌套预加载解析类型化关联方法用）
+	NewRelatedModel() interface{}
 	// GetResults 获取关联结果
 	GetResults() (interface{}, error)
 	// First 获取第一个关联结果
@@ -103,6 +105,18 @@ func NewBaseRelationWithTable(parent *BaseModel, related reflect.Type, tableName
 		localKey:     localKey,
 		relatedTable: tableName,
 	}
+}
+
+// NewRelatedModel 创建关联模型的类型化实例（嵌套预加载解析类型化关联方法用）
+func (r *BaseRelation) NewRelatedModel() interface{} {
+	if r.related == nil {
+		return nil
+	}
+	t := r.related
+	for t.Kind() == reflect.Ptr {
+		t = t.Elem()
+	}
+	return reflect.New(t).Interface()
 }
 
 // GetQuery 获取查询构建器

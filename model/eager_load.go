@@ -179,8 +179,10 @@ func LoadRelations(parent *BaseModel, results []map[string]interface{}, relation
 					case []map[string]interface{}:
 						// 一对多或多对多关联
 						if len(data) > 0 {
-							// 创建临时父模型用于嵌套加载
-							tempParent := NewModel(parent.GetTableName())
+							// 创建类型化的临时父模型用于嵌套加载：
+							// 嵌套关联方法定义在关联模型类型上（如 Order.Items），
+							// 无类型实例无法反射解析导致静默跳过
+							tempParent := NewModel(relation.NewRelatedModel())
 							nestedResults, err := LoadRelations(tempParent, data, []string{nestedRelation})
 							if err != nil {
 								return nil, err
