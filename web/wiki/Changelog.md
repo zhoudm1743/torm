@@ -1,40 +1,40 @@
 # 更新日志
 
-## [v1.5.0] - 未发布（main 分支）
+## [v1.6.0] - 2026-12-01
 
 ### 新增
-- **Clause 组合条件**：WhereExpr/OrWhereExpr/HavingExpr + 完整表达式树（And/Or/Not/In/Between/...）
-- **子查询**：Where 值子查询、WhereInSub、SelectSub（方言占位符统一重编号）
-- **UNION / UNION ALL**、**FOR UPDATE / FOR SHARE**（MSSQL 表提示）、**UPSERT**（OnConflict/DoUpdate/DoNothing）
-- **泛型操作**：InsertMany/GetMany/First 结构体回填；指针字段与 sql.Scanner 支持
-- **扫描模式**：WithScanMode(ScanStrict) 严格校验未映射列与类型转换
-- **Dry Run**：PreviewCount/Insert/Update/Delete + AutoMigrator.SetDryRun
-- **TransactionWithOptions**：隔离级别/只读透传
-- **Ctx 感知钩子**：8 个钩子的 XxxCtx 变体 + 模型 WithContext
-- **模型事务绑定**：BaseModel.InTransaction（事务内模型操作的正确姿势）
-- **复合索引**：unique_index:组名 / index:组名（GORM 风格）
-- **Pluck / FirstOrCreate / FirstOrInit**
-- **表别名与自连接**：JOIN 条件支持比较运算符
-- **缓存**：GetOrSet singleflight 防雪崩、Increment/Decrement Redis 语义
-- **Config.SlowQueryThreshold**：慢查询 Warn 日志
-- example/shop：113 场景 x 4 库实战回归网
+- **行锁**：FOR UPDATE / FOR SHARE（MySQL/PG 标准语法，SQL Server 表提示，SQLite 无操作）
+- **UPSERT**：OnConflict(cols).DoUpdate(fields) / DoNothing（MySQL ON DUPLICATE KEY、PG/SQLite ON CONFLICT）
+- **TransactionWithOptions**：隔离级别/只读 TxOptions 透传
+- **Ctx 感知钩子**：8 个钩子的 XxxCtx(ctx) 可选变体 + 模型 WithContext
+- **模型事务绑定**：BaseModel.InTransaction（事务内模型操作的正确姿势，修 SQLite 死锁/MySQL 脱事务）
+- **Pluck / FirstOrCreate / FirstOrInit**（等值查询条件自动并入创建数据）
+- **表别名与自连接**：Table("t AS a")、JOIN 条件支持全部比较运算符
+- **缓存 singleflight**：GetOrSet 同 key 并发只加载一次（实测 10 协程 loader 10 次→1 次）
+- **缓存计数器 Redis 语义**：Increment/Decrement 对缺失 key 从 0 开始
+- **Config.SlowQueryThreshold**：慢查询 Warn 日志（毫秒阈值）
+- **example/shop 实战回归网**：123 场景 x 4 库（SQLite/MySQL/PG/SQL Server），覆盖下单锁库存/防超卖/退款保存点/嵌套预加载/复合唯一/并发对账等真实业务流
 
-### 修复（实战驱动，18 项）
-- InsertMany 把嵌入 BaseModel 序列化成列；模型事务内另取连接（SQLite 死锁/MySQL 脱事务）
-- 迁移忽略仅 json 标签字段；DeletedAt 等 Scanner 结构体被映射为 JSON 列
-- 缓存双实例致 ClearCacheByTags 失效；JSONField.Value []byte 在 MSSQL 乱码
-- Load 预加载不识别类型化关联方法；嵌套预加载 tempParent 用错模型 + related 指针类型 panic
-- 缓存 Increment 对缺失 key 报错（应为 Redis 语义）；unique_index 误设列级 Unique（两处）
-- 空切片 IN 静默退化为全表；WHERE 列/操作符零清洗；UPDATE SET 顺序随机
-- First/Last/Paginate 状态污染；Save 对 MySQL changed 语义误报；RETURNING 硬编码 id
-- 双扫描路径规则分裂；sanitizeTableName 吞空格致表别名失效；JOIN 只允许等值静默丢弃
-- IS/IS NOT + nil 生成非法占位符 SQL
+### 修复（shop 实战驱动，12 项）
+- InsertMany 把嵌入 BaseModel 序列化成列；迁移忽略仅 json 标签字段（列缺失）
+- DeletedAt 等 Scanner/Valuer 结构体被映射为 JSON 列（MySQL 报 Invalid JSON text）
+- 缓存双实例致 ClearCacheByTags 从未生效；JSONField.Value []byte 在 MSSQL NVARCHAR 乱码
+- Load 预加载不识别模型类型化关联方法；嵌套预加载 tempParent 用错模型 + related 指针类型 panic
+- unique_index 第二处解析开关仍设列级 Unique（复合约束失效）
+- 空切片 IN 静默退化为全表（fail-closed）；WHERE 列名/操作符零清洗（白名单+fail-closed）
+- UPDATE SET 顺序随机；First/Last/Paginate 状态污染；Save 对 MySQL changed 语义误报
+- RETURNING 硬编码 id（现取模型主键）；双扫描路径规则分裂（统一委托）
+- sanitizeTableName 吞空格致表别名失效；JOIN 只允许等值致自连接静默丢弃
+- IS/IS NOT + nil 生成非法占位符 SQL（三库语法错误）
+
+### 重构
+- 条件渲染五处收口 renderCondition（补 Increment 路径清洗缺口）
+- 表名解析三处委托 resolveModelTableName；扫描转换委托 setFieldValue
 
 ### 行为变更
 - 空切片 IN 条件 fail-closed 为 1 = 0
 - WHERE 非法列名/操作符 fail-closed
 - 迁移把仅 json 标签的导出字段视为列（json:"-" 排除）
-
 
 ## [v1.4.1] - 2026-11-29
 
