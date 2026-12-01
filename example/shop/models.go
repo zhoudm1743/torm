@@ -143,6 +143,17 @@ func (p *Product) Categories() *torm.BelongsToMany {
 	return p.BelongsToMany(&Category{}, "shop_product_category", "product_id", "category_id")
 }
 
+// ProductVariant 商品规格（复合唯一索引实战：sku+spec 组合唯一）
+type ProductVariant struct {
+	torm.BaseModel
+	ID   int64  `json:"id" torm:"primary_key,auto_increment"`
+	SKU  string `json:"sku" torm:"type:varchar,size:50,unique_index:uk_sku_spec"`
+	Spec string `json:"spec" torm:"type:varchar,size:50,unique_index:uk_sku_spec"`
+}
+
+func (v *ProductVariant) TableName() string    { return "shop_variants" }
+func (v *ProductVariant) GetTableName() string { return "shop_variants" }
+
 // AuditLog 审计日志
 type AuditLog struct {
 	torm.BaseModel

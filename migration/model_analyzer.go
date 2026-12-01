@@ -437,11 +437,13 @@ func (ma *ModelAnalyzer) ParseTormKeyValue(part string, column *ModelColumn) err
 			}
 		}
 	case "unique_index", "uniqueindex":
-		// 复合唯一索引组名: unique_index:uk_user_email
-		// 无组名时退化为单列唯一
-		column.Unique = true
+		// 复合唯一索引组名: unique_index:uk_user_email。
+		// 只设置组名不设列级 Unique（列级 UNIQUE 会让每列各自唯一，复合约束失去意义）；
+		// 无组名的裸 unique_index 退化为单列唯一
 		if value != "" {
 			column.UniqueGroup = value
+		} else {
+			column.Unique = true
 		}
 	case "length", "len":
 		// 长度的别名支持

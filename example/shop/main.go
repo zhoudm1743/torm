@@ -94,7 +94,7 @@ func main() {
 				return
 			}
 		}
-	} else if err := torm.AutoMigrate(&User{}, &Product{}, &Order{}, &OrderItem{}, &PointAccount{}, &AuditLog{}, &Category{}, &EventModel{}); err != nil {
+	} else if err := torm.AutoMigrate(&User{}, &Product{}, &Order{}, &OrderItem{}, &PointAccount{}, &AuditLog{}, &Category{}, &EventModel{}, &ProductVariant{}); err != nil {
 		fmt.Println("迁移失败:", err)
 		return
 	}
@@ -443,6 +443,104 @@ func main() {
 		r.check("缓存计数器", false, "不支持 Increment")
 	}
 
+	// 33. 复合唯一索引：sku+spec 组合唯一
+	variantID, err := torm.Table("shop_variants").Insert(map[string]interface{}{"sku": "P001", "spec": "黑色"})
+	r.check("变体插入1", err == nil && variantID > 0, fmt.Sprint(err))
+	_, err = torm.Table("shop_variants").Insert(map[string]interface{}{"sku": "P001", "spec": "白色"})
+	r.check("不同spec可插", err == nil, fmt.Sprint(err))
+	_, err = torm.Table("shop_variants").Insert(map[string]interface{}{"sku": "P001", "spec": "黑色"})
+	r.check("重复组合被拒(复合唯一)", torm.IsDuplicateError(err), fmt.Sprint(err))
+
+	// 34. 软删+唯一冲突：注销后同邮箱再注册被拒（经典实战难题）
+	r.shop.CancelUser(u2.GetKey().(int64))
+	_, dupErr := r.shop.Register("bob2", "bob@shop.com")
+	r.check("软删用户邮箱仍占位", dupErr != nil && dupErr.Error() == "邮箱已被注册", fmt.Sprint(dupErr))
+	r.shop.RestoreUser(u2.GetKey().(int64))
+
+	// 35. OnlyTrashed：只查已删除
+	r.shop.CancelUser(u2.GetKey().(int64))
+	otq, _ := model.NewModel(&User{}).OnlyTrashed().Query()
+	onlyTrashed, _ := otq.Count()
+	r.check("OnlyTrashed=1", onlyTrashed == 1, fmt.Sprintf("n=%d", onlyTrashed))
+	r.shop.RestoreUser(u2.GetKey().(int64))
+
+	// 36. WithConstraint 预加载：只加载已支付订单
+	cu := model.NewModel(&User{})
+	cu.Find(u1.GetKey())
+	constrained, err := cu.WithConstraint("Orders", func(q *db.QueryBuilder) *db.QueryBuilder {
+		return q.Where("status", "=", "refunded")
+	}).Get()
+	r.check("WithConstraint 预加载", err == nil && len(constrained) >= 1, fmt.Sprint(err))
+	if len(constrained) > 0 {
+		orders, _ := constrained[0]["Orders"].([]map[string]interface{})
+		allRefunded := len(orders) >= 1
+		for _, o := range orders {
+			if o["status"] != "refunded" {
+				allRefunded = false
+			}
+		}
+		r.check("约束生效(全部refunded)", allRefunded, fmt.Sprintf("orders=%d", len(orders)))
+	}
+
+	// 37. 分页边界：page 0 归一、超界页空数据
+	p0, _ := torm.Table("shop_orders").Paginate(0, 10)
+	r.check("page 0 归一为1", p0.CurrentPage == 1, fmt.Sprintf("page=%d", p0.CurrentPage))
+	pBig, _ := torm.Table("shop_orders").Paginate(999, 10)
+	r.check("超界页空数据", len(pBig.Data) == 0 && pBig.LastPage >= 1, fmt.Sprintf("data=%d last=%d", len(pBig.Data), pBig.LastPage))
+
+	// 38. milli 时间戳断言（CreatedAt ∈ [1e12, 1e13)）
+	var createdMs int64
+	torm.Table("shop_users").Where("id", "=", u1.GetKey()).Pluck("created_at")
+	cv, _ := torm.Table("shop_users").Where("id", "=", u1.GetKey()).Pluck("created_at")
+	if len(cv) == 1 {
+		if n, ok := cv[0].(int64); ok {
+			createdMs = n
+		}
+	}
+	r.check("milli时间戳量级", createdMs > 1_000_000_000_000 && createdMs < 10_000_000_000_000, fmt.Sprintf("ms=%d", createdMs))
+
+	// 39. dirty tracking：只更新变更字段
+	du := model.NewModel(&User{})
+	du.Find(u2.GetKey())
+	du.SetAttribute("balance", 888888)
+	dirty := du.GetDirty()
+	_, hasBalance := dirty["balance"]
+	_, hasName := dirty["username"]
+	r.check("dirty只含变更字段", hasBalance && !hasName, fmt.Sprintf("dirty=%v", dirty))
+	du.Save()
+
+	// 40. 事务内 InsertBatch + 回滚
+	beforeCnt, _ := torm.Table("shop_order_items").Count()
+	torm.Transaction(func(tx torm.TransactionInterface) error {
+		torm.Table("shop_order_items").InTransaction(tx).InsertBatch([]map[string]interface{}{
+			{"order_id": 999, "product_id": 1, "qty": 1, "price": 1},
+			{"order_id": 999, "product_id": 2, "qty": 1, "price": 1},
+		})
+		return fmt.Errorf("回滚")
+	})
+	afterCnt, _ := torm.Table("shop_order_items").Count()
+	r.check("事务内批量回滚", afterCnt == beforeCnt, fmt.Sprintf("before=%d after=%d", beforeCnt, afterCnt))
+
+	// 41. GetOrSet + DB 穿透（cache-aside）
+	cacheAside := torm.GetDefaultCache().(interface {
+		GetOrSet(string, func() (interface{}, error), time.Duration) (interface{}, error)
+	})
+	loads := 0
+	loader := func() (interface{}, error) {
+		loads++
+		row, err := torm.Table("shop_products").Where("sku", "=", "P002").First()
+		return row["price"], err
+	}
+	cv1, _ := cacheAside.GetOrSet("shop:p002_price", loader, time.Minute)
+	cv2, _ := cacheAside.GetOrSet("shop:p002_price", loader, time.Minute)
+	r.check("GetOrSet 穿透只加载一次", cv1 == cv2 && loads == 1, fmt.Sprintf("v1=%v v2=%v loads=%d", cv1, cv2, loads))
+
+	// 42. 软删父模型的订单仍可查
+	r.shop.CancelUser(u2.GetKey().(int64))
+	u2Orders, _ := torm.Table("shop_orders").Where("user_id", "=", u2.GetKey()).Count()
+	r.check("软删用户订单保留", u2Orders >= 1, fmt.Sprintf("orders=%d", u2Orders))
+	r.shop.RestoreUser(u2.GetKey().(int64))
+
 	// 13. 类型化读取（指针字段 + Scanner）
 	type OrderDTO struct {
 		ID      int64      `json:"id" torm:"column:id"`
@@ -490,6 +588,7 @@ func sqlserverDDL() []string {
 		tbl("shop_audit", "(id INT IDENTITY(1,1) PRIMARY KEY, action NVARCHAR(50), detail NVARCHAR(200))"),
 		tbl("shop_categories", "(id INT IDENTITY(1,1) PRIMARY KEY, name NVARCHAR(50) UNIQUE)"),
 		tbl("shop_events", "(id INT IDENTITY(1,1) PRIMARY KEY, name NVARCHAR(100))"),
+		tbl("shop_variants", "(id INT IDENTITY(1,1) PRIMARY KEY, sku NVARCHAR(50), spec NVARCHAR(50), CONSTRAINT uk_sku_spec UNIQUE (sku, spec))"),
 	}
 }
 
@@ -554,12 +653,14 @@ func tableOf(m interface{}) string {
 		return "shop_audit"
 	case *EventModel:
 		return "shop_events"
+	case *ProductVariant:
+		return "shop_variants"
 	}
 	return ""
 }
 
 func clean() {
-	for _, t := range []string{"shop_users", "shop_products", "shop_orders", "shop_order_items", "shop_points", "shop_audit", "shop_events", "shop_categories", "shop_product_category"} {
+	for _, t := range []string{"shop_users", "shop_products", "shop_orders", "shop_order_items", "shop_points", "shop_audit", "shop_events", "shop_categories", "shop_product_category", "shop_variants"} {
 		torm.Table(t).Delete()
 	}
 }
