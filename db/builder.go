@@ -3720,9 +3720,14 @@ func (qb *QueryBuilder) sanitizeTableName(tableName string) string {
 		return "unknown_table"
 	}
 
-	// 移除危险字符，只保留字母、数字、下划线和点号
-	re := regexp.MustCompile(`[^a-zA-Z0-9_.]`)
+	// 移除危险字符，保留字母、数字、下划线、点号和空格（空格用于表别名：
+	// "shop_users AS u" / "shop_users u"；引号/分号/括号等注入字符仍被清除）
+	re := regexp.MustCompile(`[^a-zA-Z0-9_. ]`)
 	cleaned := re.ReplaceAllString(tableName, "")
+	// 折叠连续空格
+	for strings.Contains(cleaned, "  ") {
+		cleaned = strings.ReplaceAll(cleaned, "  ", " ")
+	}
 
 	// 确保不为空
 	if cleaned == "" {
@@ -3926,13 +3931,13 @@ func (qb *QueryBuilder) sanitizeJoinCondition(condition string) string {
 		return ""
 	}
 
-	// 检查是否是简单的表.列 = 表.列 格式
-	re := regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_][a-zA-Z0-9_]*\s*=\s*[a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_][a-zA-Z0-9_]*$`)
+	// 表.列 与 表.列 的比较（=/</>/<=/>=/!=/<>），覆盖自连接范围条件
+	re := regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_][a-zA-Z0-9_]*\s*(=|<|>|<=|>=|!=|<>)\s*[a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_][a-zA-Z0-9_]*$`)
 	if re.MatchString(condition) {
 		return condition
 	}
 
-	return "" // 如果不符合格式，返回空字符串
+	return "" // 如果不符合格式，返回空字符串（JOIN 被跳过）
 }
 
 // escapeValue 转义值以防SQL注入

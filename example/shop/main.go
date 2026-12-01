@@ -754,6 +754,91 @@ func main() {
 	fv, _ := torm.Table("shop_users").Where("id", "=", u1.GetKey()).Pluck("balance")
 	r.check("并发事务计数=300", len(fv) == 1 && toInt(fv[0]) == 300, fmt.Sprintf("bal=%v", fv))
 
+	// 58. 表别名与自连接
+	aliasRows, aliasErr := torm.Table("shop_users AS u").Select("u.username").Where("u.id", "=", u1.GetKey()).Get()
+	r.check("表别名(AS)", aliasErr == nil && len(aliasRows) == 1, fmt.Sprintf("err=%v rows=%v", aliasErr, aliasRows))
+	// 自连接：员工-上级（用 users 模拟：找与同邮箱域名的其他用户）
+	selfJoin, sjErr := torm.Table("shop_users AS a").
+		Select("a.username").
+		Join("shop_users AS b", "a.id", "<", "b.id").
+		Where("b.id", "=", u2.GetKey()).Get()
+	r.check("自连接", sjErr == nil && len(selfJoin) >= 1, fmt.Sprintf("err=%v rows=%v", sjErr, selfJoin))
+
+	// 59. 列别名
+	colAlias, caErr := torm.Table("shop_users").Select("username as uname").Where("id", "=", u1.GetKey()).Get()
+	r.check("列别名", caErr == nil && len(colAlias) == 1 && colAlias[0]["uname"] == "alice", fmt.Sprintf("err=%v rows=%v", caErr, colAlias))
+
+	// 60. 缓存统计准确性
+	statsCache := torm.GetDefaultCache()
+	statsCache.Set("shop:stat", 1, time.Minute)
+	statsCache.Get("shop:stat") // hit
+	statsCache.Get("shop:stat_miss") // miss
+	if st, ok := statsCache.(interface{ Stats() map[string]interface{} }); ok {
+		s := st.Stats()
+		hits, _ := s["total_hits"].(int64)
+		misses, _ := s["total_misses"].(int64)
+		r.check("缓存统计(hit/miss)", hits >= 1 && misses >= 1, fmt.Sprintf("hits=%d misses=%d", hits, misses))
+	} else {
+		r.check("缓存统计", false, "无 Stats 接口")
+	}
+
+	// 61. 连接池耗尽：超过 maxConnections(50) 的命名连接
+	// 用独立管理器测试，避免耗尽全局连接池影响后续场景
+	privateMgr := db.NewDbManager()
+	defer privateMgr.CloseAll()
+	poolErr := error(nil)
+	for i := 0; i < 55; i++ {
+		name := fmt.Sprintf("pool_test_%d", i)
+		if err := privateMgr.SetConfig(name, &torm.Config{Driver: "sqlite", Database: ":memory:"}); err != nil {
+			poolErr = err
+			break
+		}
+		if _, err := privateMgr.Connection(name); err != nil {
+			poolErr = err
+			break
+		}
+	}
+	r.check("连接池耗尽报错", poolErr != nil, fmt.Sprintf("err=%v", poolErr))
+
+	// 62. Cancel 取消上下文
+	cctx, ccancel := context.WithCancel(context.Background())
+	q := torm.Table("shop_users").WithContext(cctx)
+	ccancel() // 先取消
+	_, err = q.Get()
+	r.check("Cancel 后查询报错", err != nil, fmt.Sprint(err))
+
+	// 63. 模型 Reload
+	ru := model.NewModel(&User{})
+	ru.Find(u1.GetKey())
+	torm.Table("shop_users").Where("id", "=", u1.GetKey()).Update(map[string]interface{}{"status": "vip"})
+	r.check("Reload 读到外部变更", ru.Reload() == nil && ru.GetAttribute("status") == "vip",
+		fmt.Sprintf("status=%v", ru.GetAttribute("status")))
+	torm.Table("shop_users").Where("id", "=", u1.GetKey()).Update(map[string]interface{}{"status": "active"})
+
+	// 64. 大 batch：2000 行单批插入
+	bigBatch := make([]map[string]interface{}, 0, 2000)
+	for i := 0; i < 2000; i++ {
+		bigBatch = append(bigBatch, map[string]interface{}{"action": "bulk", "detail": fmt.Sprintf("row_%d", i)})
+	}
+	torm.Table("shop_audit").Delete()
+	_, err = torm.Table("shop_audit").InsertBatch(bigBatch)
+	auditCnt, _ := torm.Table("shop_audit").Count()
+	r.check("2000行单批插入", err == nil && auditCnt == 2000, fmt.Sprintf("err=%v cnt=%d", err, auditCnt))
+
+	// 65. 越界 Offset
+	ooRows, _ := torm.Table("shop_orders").Limit(10).Offset(99999).Get()
+	r.check("越界Offset空结果", len(ooRows) == 0, fmt.Sprintf("rows=%d", len(ooRows)))
+
+	// 66. 多列排序
+	moRows, _ := torm.Table("shop_orders").OrderBy("status", "ASC").OrderBy("total", "DESC").Get()
+	moOK := len(moRows) >= 2
+	for i := 1; i < len(moRows); i++ {
+		if moRows[i-1]["status"] == moRows[i]["status"] && toInt(moRows[i-1]["total"]) < toInt(moRows[i]["total"]) {
+			moOK = false
+		}
+	}
+	r.check("多列排序", moOK, fmt.Sprintf("rows=%d", len(moRows)))
+
 	// 13. 类型化读取（指针字段 + Scanner）
 	type OrderDTO struct {
 		ID      int64      `json:"id" torm:"column:id"`
