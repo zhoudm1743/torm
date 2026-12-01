@@ -138,6 +138,41 @@ func Transaction(fn func(tx TransactionInterface) error, connectionName ...strin
 	return conn.RunTransaction(fn)
 }
 
+
+// TransactionWithOptions 在指定隔离级别/只读选项下执行事务（TxOptions 透传）
+func TransactionWithOptions(fn func(tx TransactionInterface) error, opts *sql.TxOptions, connectionName ...string) error {
+	connName := "default"
+	if len(connectionName) > 0 {
+		connName = connectionName[0]
+	}
+
+	conn, err := DefaultManager().Connection(connName)
+	if err != nil {
+		return fmt.Errorf("获取数据库连接失败: %w", err)
+	}
+
+	tx, err := conn.BeginTx(context.Background(), opts)
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+			panic(r)
+		}
+	}()
+
+	if err := fn(tx); err != nil {
+		if rbErr := tx.Rollback(); rbErr != nil {
+			return WrapErrorf(err, ErrCodeTransactionRollbackFailed, "rollback failed after error: %v", rbErr)
+		}
+		return err
+	}
+
+	return tx.Commit()
+}
+
 // BeginTransaction 开始事务
 func BeginTransaction(connectionName ...string) (*DBTransaction, error) {
 	connName := "default"

@@ -14,6 +14,7 @@
 package torm
 
 import (
+	"database/sql"
 	"time"
 
 	"github.com/zhoudm1743/torm/db"
@@ -301,6 +302,11 @@ var (
 	Table                  = db.Table
 	CloseAllConnections    = db.CloseAllConnections
 )
+
+// TransactionWithOptions 在指定事务选项（隔离级别/只读）下执行事务
+func TransactionWithOptions(fn func(tx TransactionInterface) error, opts *sql.TxOptions, connectionName ...string) error {
+	return db.TransactionWithOptions(fn, opts, connectionName...)
+}
 
 // Transaction 执行事务
 func Transaction(fn func(tx TransactionInterface) error, connectionName ...string) error {

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -63,6 +64,9 @@ type BaseModel struct {
 
 	// 是否从结构体实例创建（结构体模型按标签精确注入时间字段）
 	structBased bool
+
+	// modelCtx 模型级上下文（WithContext 设置），用于查询与 Ctx 感知钩子
+	modelCtx context.Context
 
 	// 外层结构体实例（通过 NewModel(struct) 传入时记录），
 	// 用于把 Save/Delete 等钩子派发到用户自定义实现；
@@ -226,6 +230,12 @@ func parseModelFromStructWithConfig(structInstance interface{}, userConfig Model
 // 模型配置方法
 // ============================================================================
 
+// WithContext 设置模型级上下文：查询走该 ctx，且实现了 XxxCtx(ctx) 接口的钩子会收到它
+func (m *BaseModel) WithContext(ctx context.Context) *BaseModel {
+	m.modelCtx = ctx
+	return m
+}
+
 // SetTable 设置表名
 func (m *BaseModel) SetTable(tableName string) *BaseModel {
 	m.config.TableName = tableName
@@ -356,6 +366,9 @@ func (m *BaseModel) RawQuery() (*db.QueryBuilder, error) {
 	}
 
 	query := db.NewQueryBuilder(m.config.Connection)
+	if m.modelCtx != nil {
+		query = query.WithContext(m.modelCtx)
+	}
 
 	// 绑定模型实例以支持访问器处理
 	// 绑定外层结构体实例（若存在）：访问器方法定义在外层，
@@ -1071,6 +1084,33 @@ func (m *BaseModel) ForceDelete() error {
 // 否则回落到 BaseModel 的空实现
 func (m *BaseModel) callHook(hookName string, fallback func() error) error {
 	if m.outerInstance != nil {
+		// Ctx 感知钩子优先：实现 XxxCtx(context.Context) error 的模型收到模型级上下文
+		if m.modelCtx != nil {
+			if h, ok := m.outerInstance.(interface{ BeforeSaveCtx(context.Context) error }); ok && hookName == "BeforeSave" {
+				return h.BeforeSaveCtx(m.modelCtx)
+			}
+			if h, ok := m.outerInstance.(interface{ AfterSaveCtx(context.Context) error }); ok && hookName == "AfterSave" {
+				return h.AfterSaveCtx(m.modelCtx)
+			}
+			if h, ok := m.outerInstance.(interface{ BeforeCreateCtx(context.Context) error }); ok && hookName == "BeforeCreate" {
+				return h.BeforeCreateCtx(m.modelCtx)
+			}
+			if h, ok := m.outerInstance.(interface{ AfterCreateCtx(context.Context) error }); ok && hookName == "AfterCreate" {
+				return h.AfterCreateCtx(m.modelCtx)
+			}
+			if h, ok := m.outerInstance.(interface{ BeforeUpdateCtx(context.Context) error }); ok && hookName == "BeforeUpdate" {
+				return h.BeforeUpdateCtx(m.modelCtx)
+			}
+			if h, ok := m.outerInstance.(interface{ AfterUpdateCtx(context.Context) error }); ok && hookName == "AfterUpdate" {
+				return h.AfterUpdateCtx(m.modelCtx)
+			}
+			if h, ok := m.outerInstance.(interface{ BeforeDeleteCtx(context.Context) error }); ok && hookName == "BeforeDelete" {
+				return h.BeforeDeleteCtx(m.modelCtx)
+			}
+			if h, ok := m.outerInstance.(interface{ AfterDeleteCtx(context.Context) error }); ok && hookName == "AfterDelete" {
+				return h.AfterDeleteCtx(m.modelCtx)
+			}
+		}
 		if h, ok := m.outerInstance.(interface{ BeforeSave() error }); ok && hookName == "BeforeSave" {
 			return h.BeforeSave()
 		}

@@ -83,6 +83,14 @@ type QueryBuilder struct {
 	// forceQuestion 强制 ? 占位符风格（子查询以中性风格构建后由外层重编号）
 	forceQuestion bool
 
+	// 行锁模式（FOR UPDATE / FOR SHARE）
+	lockMode lockMode
+
+	// UPSERT 冲突子句
+	conflictCols   []string
+	conflictUpdate []string
+	conflictIgnore bool // MySQL INSERT IGNORE（DoNothing 语义）
+
 	// scanMode 结构体扫描模式（严格/宽松）
 	scanMode ScanMode
 
@@ -155,6 +163,10 @@ func (qb *QueryBuilder) resetQueryBuilder() {
 	qb.timeFields = qb.timeFields[:0]
 	qb.unions = nil
 	qb.scanMode = ScanLenient
+	qb.lockMode = lockNone
+	qb.conflictCols = nil
+	qb.conflictUpdate = nil
+	qb.conflictIgnore = false
 
 	// 重置缓存相关字段
 	qb.cacheEnabled = false
@@ -1235,6 +1247,88 @@ func (qb *QueryBuilder) FirstOrInit(attrs map[string]interface{}) (map[string]in
 	return data, true, nil
 }
 
+// lockMode 行锁模式
+type lockMode int
+
+const (
+	lockNone lockMode = iota
+	lockUpdate
+	lockShare
+)
+
+// ForUpdate 行锁：SELECT ... FOR UPDATE（MySQL/PG）；SQL Server 用 UPDLOCK 表提示；SQLite 无操作
+func (qb *QueryBuilder) ForUpdate() *QueryBuilder {
+	qb.lockMode = lockUpdate
+	return qb
+}
+
+// ForShare 共享锁：SELECT ... FOR SHARE（MySQL/PG 8+）；SQL Server 用 HOLDLOCK；SQLite 无操作
+func (qb *QueryBuilder) ForShare() *QueryBuilder {
+	qb.lockMode = lockShare
+	return qb
+}
+
+// OnConflict 指定冲突列，配合 DoUpdate/DoNothing 构成 UPSERT：
+//
+//	q.OnConflict("email").DoUpdate("name", "age")   // 冲突时更新这些列
+//	q.OnConflict("email").DoNothing()               // 冲突时忽略
+//
+// MySQL 忽略列列表（ON DUPLICATE KEY 语义），DoNothing 用 INSERT IGNORE 实现；
+// SQL Server 暂不支持，返回错误。
+func (qb *QueryBuilder) OnConflict(columns ...string) *QueryBuilder {
+	qb.conflictCols = append([]string(nil), columns...)
+	return qb
+}
+
+// DoUpdate UPSERT 冲突时更新指定列
+func (qb *QueryBuilder) DoUpdate(fields ...string) *QueryBuilder {
+	qb.conflictUpdate = append([]string(nil), fields...)
+	return qb
+}
+
+// DoNothing UPSERT 冲突时忽略
+func (qb *QueryBuilder) DoNothing() *QueryBuilder {
+	qb.conflictIgnore = true
+	return qb
+}
+
+// buildUpsertSuffix 按方言生成 UPSERT 后缀；返回错误表示方言不支持
+func (qb *QueryBuilder) buildUpsertSuffix(driverName string) (string, error) {
+	if len(qb.conflictCols) == 0 {
+		return "", nil
+	}
+	quoted := make([]string, len(qb.conflictCols))
+	for i, c := range qb.conflictCols {
+		quoted[i] = c
+	}
+	switch driverName {
+	case "mysql":
+		if qb.conflictIgnore {
+			return "", nil // INSERT IGNORE 在 buildInsertSQL 前缀处理
+		}
+		if len(qb.conflictUpdate) == 0 {
+			return "", nil
+		}
+		parts := make([]string, len(qb.conflictUpdate))
+		for i, f := range qb.conflictUpdate {
+			parts[i] = fmt.Sprintf("%s=VALUES(%s)", f, f)
+		}
+		return " ON DUPLICATE KEY UPDATE " + strings.Join(parts, ", "), nil
+	case "postgres", "postgresql", "pq", "sqlite", "sqlite3":
+		cols := "(" + strings.Join(quoted, ", ") + ")"
+		if qb.conflictIgnore || len(qb.conflictUpdate) == 0 {
+			return " ON CONFLICT " + cols + " DO NOTHING", nil
+		}
+		parts := make([]string, len(qb.conflictUpdate))
+		for i, f := range qb.conflictUpdate {
+			parts[i] = fmt.Sprintf("%s=excluded.%s", f, f)
+		}
+		return " ON CONFLICT " + cols + " DO UPDATE SET " + strings.Join(parts, ", "), nil
+	default:
+		return "", NewErrorf(ErrCodeQueryFailed, "该数据库不支持 UPSERT（ON CONFLICT）语法: %s", driverName)
+	}
+}
+
 // WithScanMode 设置结构体扫描模式（默认宽松）：
 // 严格模式下未映射列或类型转换失败会报错，宽松模式静默跳过
 func (qb *QueryBuilder) WithScanMode(mode ScanMode) *QueryBuilder {
@@ -1489,6 +1583,19 @@ func (qb *QueryBuilder) Insert(data map[string]interface{}) (int64, error) {
 
 	sqlStr, args := qb.buildInsertSQL(data)
 	driverName := qb.getDriverName()
+
+	// UPSERT 后缀（OnConflict/DoUpdate/DoNothing）
+	if len(qb.conflictCols) > 0 {
+		suffix, upsertErr := qb.buildUpsertSuffix(driverName)
+		if upsertErr != nil {
+			return 0, upsertErr
+		}
+		if qb.conflictIgnore && driverName == "mysql" {
+			sqlStr = strings.Replace(sqlStr, "INSERT INTO", "INSERT IGNORE INTO", 1)
+		} else {
+			sqlStr += suffix
+		}
+	}
 
 	if driverName == "postgres" {
 		// PostgreSQL使用RETURNING获取ID（主键列名取模型的主键，缺省 id）
@@ -1774,9 +1881,16 @@ func (qb *QueryBuilder) buildSelectSQL() (string, []interface{}) {
 		sql.WriteString("*")
 	}
 
-	// FROM子句
+	// FROM子句（SQL Server 行锁通过表提示实现）
 	sql.WriteString(" FROM ")
 	sql.WriteString(qb.sanitizeTableName(qb.tableName))
+	if qb.lockMode != lockNone && (qb.getDriverName() == "sqlserver" || qb.getDriverName() == "mssql") {
+		if qb.lockMode == lockUpdate {
+			sql.WriteString(" WITH (UPDLOCK, ROWLOCK)")
+		} else {
+			sql.WriteString(" WITH (HOLDLOCK, ROWLOCK)")
+		}
+	}
 
 	// JOIN子句
 	for _, join := range qb.joinClauses {
@@ -1960,6 +2074,24 @@ func (qb *QueryBuilder) buildSelectSQL() (string, []interface{}) {
 		default:
 			// MySQL, PostgreSQL, SQLite
 			sql.WriteString(fmt.Sprintf(" OFFSET %d", qb.offsetCount))
+		}
+	}
+
+	// 行锁子句（MySQL/PG 标准 FOR UPDATE / FOR SHARE；SQLite 无操作；SQL Server 已在 FROM 表提示处理）
+	if qb.lockMode != lockNone {
+		switch qb.getDriverName() {
+		case "mysql":
+			if qb.lockMode == lockUpdate {
+				sql.WriteString(" FOR UPDATE")
+			} else {
+				sql.WriteString(" FOR SHARE")
+			}
+		case "postgres", "postgresql", "pq":
+			if qb.lockMode == lockUpdate {
+				sql.WriteString(" FOR UPDATE")
+			} else {
+				sql.WriteString(" FOR SHARE")
+			}
 		}
 	}
 
@@ -3578,6 +3710,10 @@ func (qb *QueryBuilder) Clone() *QueryBuilder {
 		timeFields:       make([]TimeFieldInfo, len(qb.timeFields)),
 		unions:           append([]unionEntry(nil), qb.unions...),
 		scanMode:         qb.scanMode,
+		lockMode:         qb.lockMode,
+		conflictCols:     append([]string(nil), qb.conflictCols...),
+		conflictUpdate:   append([]string(nil), qb.conflictUpdate...),
+		conflictIgnore:   qb.conflictIgnore,
 	}
 
 	// 复制切片内容

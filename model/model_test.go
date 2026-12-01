@@ -1,6 +1,9 @@
 package model
 
 import (
+	"context"
+
+	"github.com/zhoudm1743/torm/db"
 	"strings"
 	"testing"
 	"time"
@@ -1244,5 +1247,56 @@ func TestTableNameResolutionFallback(t *testing.T) {
 	// 关系构造路径（getTableNameFromModel）
 	if got := getTableNameFromModel(&gormOnlyModel{}); got != "gorm_only_models" {
 		t.Errorf("getTableNameFromModel 回落: expected 'gorm_only_models', got '%s'", got)
+	}
+}
+
+// ctxHookModel Ctx 感知钩子测试模型
+type ctxHookModel struct {
+	BaseModel
+	ID   int64  `json:"id" torm:"primary_key,auto_increment"`
+	Name string `json:"name"`
+}
+
+var hookCtxValue string
+
+func (u *ctxHookModel) TableName() string    { return "ctx_hooks" }
+func (u *ctxHookModel) GetTableName() string { return "ctx_hooks" }
+func (u *ctxHookModel) BeforeCreateCtx(ctx context.Context) error {
+	if v, ok := ctx.Value("k").(string); ok {
+		hookCtxValue = v
+	}
+	return nil
+}
+
+// TestHookContext XxxCtx 钩子收到模型级上下文
+func TestHookContext(t *testing.T) {
+	cleanup := setupDefaultManagerForTest(t)
+	defer cleanup()
+	conn, _ := db.DB("default")
+	if _, err := conn.Exec("CREATE TABLE IF NOT EXISTS ctx_hooks (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	conn.Exec("DELETE FROM ctx_hooks")
+
+	hookCtxValue = ""
+	m := NewModel(&ctxHookModel{})
+	m.WithContext(context.WithValue(context.Background(), "k", "v123"))
+	m.SetAttribute("name", "x")
+	if err := m.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if hookCtxValue != "v123" {
+		t.Errorf("Ctx 钩子未收到上下文: %q", hookCtxValue)
+	}
+
+	// 无 WithContext：Ctx 钩子不应触发（无上下文可传）
+	hookCtxValue = ""
+	m2 := NewModel(&ctxHookModel{})
+	m2.SetAttribute("name", "y")
+	if err := m2.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if hookCtxValue != "" {
+		t.Errorf("未设置 ctx 时不应触发 Ctx 钩子")
 	}
 }
