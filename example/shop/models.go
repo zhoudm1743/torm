@@ -61,14 +61,14 @@ func (p *Product) GetTableName() string { return "shop_products" }
 
 type Order struct {
 	torm.BaseModel
-	ID       int64      `json:"id" torm:"primary_key,auto_increment"`
-	OrderNo  string     `json:"order_no" torm:"type:varchar,size:40,unique"`
-	UserID   int64      `json:"user_id" torm:"type:bigint,index:idx_shop_user"`
-	Status   string     `json:"status" torm:"type:varchar,size:20,default:pending"`
-	Total    int        `json:"total" torm:"type:int,default:0"`
-	Snapshot torm.JSONField `json:"snapshot" torm:"type:text,nullable"` // 下单时商品快照
-	PaidAt   *time.Time `json:"paid_at" torm:"nullable"` // 指针字段：未支付为 NULL
-	CreatedAt int64     `json:"created_at" torm:"auto_create_time:milli,type:bigint"`
+	ID        int64          `json:"id" torm:"primary_key,auto_increment"`
+	OrderNo   string         `json:"order_no" torm:"type:varchar,size:40,unique"`
+	UserID    int64          `json:"user_id" torm:"type:bigint,index:idx_shop_user"`
+	Status    string         `json:"status" torm:"type:varchar,size:20,default:pending"`
+	Total     int            `json:"total" torm:"type:int,default:0"`
+	Snapshot  torm.JSONField `json:"snapshot" torm:"type:text,nullable"` // 下单时商品快照
+	PaidAt    *time.Time     `json:"paid_at" torm:"nullable"`            // 指针字段：未支付为 NULL
+	CreatedAt int64          `json:"created_at" torm:"auto_create_time:milli,type:bigint"`
 }
 
 func (o *Order) TableName() string    { return "shop_orders" }
@@ -379,4 +379,3 @@ func toInt(v interface{}) int {
 	}
 	return -1
 }
-
