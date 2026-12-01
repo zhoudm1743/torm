@@ -42,8 +42,13 @@ row, _ := torm.Table("users").Where("id", "=", id).First()
 - [示例](wiki/Examples.md)：完整业务场景代码
 - [最佳实践](wiki/Best-Practices.md)
 - [故障排查](wiki/Troubleshooting.md)
-- [更新日志](wiki/Changelog.md)：v1.6.0 最新
+- [更新日志](wiki/Changelog.md)：v1.6.1 最新
 - [参与贡献](wiki/Contributing.md)
+
+## v1.6.1 变更（升级注意）
+
+- 表名推断统一为 `db.InferTableName`：默认复数（User→users），`torm.SetSingularTable(true)` 切单数，支持前后缀；显式 TableName 不受影响
+- 不再读取 `gorm:"..."` 标签，字段权限/JSON 检测只认 `torm:"..."` 标签
 
 ## v1.6.0 新能力
 
