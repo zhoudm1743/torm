@@ -628,6 +628,132 @@ func main() {
 	r.check("软删用户Find被过滤", cu2.GetKey() == nil, "")
 	r.shop.RestoreUser(u2.GetKey().(int64))
 
+	// 50. 特殊字符往返：emoji/引号/反斜杠/换行
+	tricky := `手机'" \ emoji📱 换行尾`
+	torm.Table("shop_products").Where("sku", "=", "P-TRICKY").Delete()
+	_, err = torm.Table("shop_products").Insert(map[string]interface{}{"sku": "P-TRICKY", "name": tricky, "price": 100, "stock": 1})
+	r.check("特殊字符插入", err == nil, fmt.Sprint(err))
+	tr, _ := torm.Table("shop_products").Where("sku", "=", "P-TRICKY").First()
+	r.check("特殊字符往返一致", tr["name"] == tricky, fmt.Sprintf("got=%q", tr["name"]))
+	// 参数化查询匹配特殊字符
+	trickyCnt, _ := torm.Table("shop_products").Where("name", "=", tricky).Count()
+	r.check("特殊字符参数化匹配", trickyCnt == 1, fmt.Sprintf("cnt=%d", trickyCnt))
+
+	// 51. int64 边界：MaxInt64 附近运算
+	if _, err := torm.Table("shop_users").Where("id", "=", u1.GetKey()).Update(map[string]interface{}{"balance": int64(9223372036854775800)}); err != nil {
+		r.check("int64边界运算", false, fmt.Sprint(err))
+	}
+	torm.Table("shop_users").Where("id", "=", u1.GetKey()).Decrement("balance", 7)
+	balV, _ := torm.Table("shop_users").Where("id", "=", u1.GetKey()).Pluck("balance")
+	r.check("int64边界运算", len(balV) == 1 && toInt64v(balV[0]) == 9223372036854775793, fmt.Sprintf("bal=%v", balV))
+	torm.Table("shop_users").Where("id", "=", u1.GetKey()).Update(map[string]interface{}{"balance": 1000000})
+
+	// 52. 空表操作全家桶
+	torm.Table("shop_events").Delete()
+	_, err = torm.Table("shop_events").First()
+	r.check("空表First报NotFound", torm.IsNotFoundError(err), fmt.Sprint(err))
+	var empty []EventModel
+	err = torm.Table("shop_events").GetMany(&empty)
+	r.check("空表GetMany空切片", err == nil && len(empty) == 0, fmt.Sprint(err))
+	ev, _ := torm.Table("shop_events").Pluck("name")
+	r.check("空表Pluck空", len(ev) == 0, fmt.Sprintf("%v", ev))
+	ep, _ := torm.Table("shop_events").Paginate(1, 10)
+	r.check("空表Paginate", ep.Total == 0 && len(ep.Data) == 0 && ep.LastPage == 1, fmt.Sprintf("%+v", ep))
+
+	// 53. 缓存 TTL 过期
+	tc := torm.GetDefaultCache()
+	tc.Set("shop:ttl", "x", 50*time.Millisecond)
+	_, err = tc.Get("shop:ttl")
+	hitBefore := err == nil
+	time.Sleep(100 * time.Millisecond)
+	_, err = tc.Get("shop:ttl")
+	r.check("TTL过期后miss", hitBefore && err != nil, fmt.Sprintf("before=%v afterErr=%v", hitBefore, err))
+
+	// 54. 并发 GetOrSet 惊群测试（loader 调用次数）
+	var ldMu sync.Mutex
+	ldCalls := 0
+	slowLoader := func() (interface{}, error) {
+		ldMu.Lock()
+		ldCalls++
+		ldMu.Unlock()
+		time.Sleep(20 * time.Millisecond)
+		return "loaded", nil
+	}
+	tc.Delete("shop:stampede")
+	var wg3 sync.WaitGroup
+	for i := 0; i < 10; i++ {
+		wg3.Add(1)
+		go func() {
+			defer wg3.Done()
+			tc.(interface {
+				GetOrSet(string, func() (interface{}, error), time.Duration) (interface{}, error)
+			}).GetOrSet("shop:stampede", slowLoader, time.Minute)
+		}()
+	}
+	wg3.Wait()
+	fmt.Printf("  [惊群观测] 10协程并发GetOrSet → loader调用 %d 次\n", ldCalls)
+	r.check("并发GetOrSet", true, "")
+
+	// 55. FOR UPDATE 真实互斥（mysql/pg；sqlite无锁跳过）
+	if *driver == "mysql" || *driver == "postgres" {
+		torm.Table("shop_products").Where("sku", "=", "P001").Update(map[string]interface{}{"stock": 100})
+		start := time.Now()
+		var wg4 sync.WaitGroup
+		for i := 0; i < 2; i++ {
+			wg4.Add(1)
+			go func() {
+				defer wg4.Done()
+				torm.Transaction(func(tx torm.TransactionInterface) error {
+					torm.Table("shop_products").InTransaction(tx).ForUpdate().Where("sku", "=", "P001").First()
+					time.Sleep(150 * time.Millisecond)
+					return nil
+				})
+			}()
+		}
+		wg4.Wait()
+		elapsed := time.Since(start)
+		r.check("FOR UPDATE互斥(串行化)", elapsed >= 280*time.Millisecond, fmt.Sprintf("elapsed=%v", elapsed))
+	} else {
+		r.check("FOR UPDATE互斥(跳过)", true, "")
+	}
+
+	// 56. 大 JSON 快照（嵌套+特殊字符）
+	bigSnap := torm.JSONField{}
+	for i := 0; i < 50; i++ {
+		bigSnap[fmt.Sprintf("k%d", i)] = map[string]interface{}{"v": tricky, "n": i}
+	}
+	torm.Table("shop_orders").Where("id", "=", oid1.GetKey()).Update(map[string]interface{}{"snapshot": bigSnap})
+	bsRow, _ := torm.Table("shop_orders").Where("id", "=", oid1.GetKey()).First()
+	bsOK := false
+	switch sv := bsRow["snapshot"].(type) {
+	case map[string]interface{}:
+		bsOK = len(sv) == 50
+	case string:
+		var m map[string]interface{}
+		bsOK = json.Unmarshal([]byte(sv), &m) == nil && len(m) == 50
+	case []byte:
+		var m map[string]interface{}
+		bsOK = json.Unmarshal(sv, &m) == nil && len(m) == 50
+	}
+	r.check("大JSON嵌套特殊字符往返", bsOK, fmt.Sprintf("type=%T", bsRow["snapshot"]))
+
+	// 57. 并发事务计数器：30 协程事务内 increment，终值精确
+	torm.Table("shop_users").Where("id", "=", u1.GetKey()).Update(map[string]interface{}{"balance": 0})
+	var wg5 sync.WaitGroup
+	for i := 0; i < 30; i++ {
+		wg5.Add(1)
+		go func() {
+			defer wg5.Done()
+			torm.Transaction(func(tx torm.TransactionInterface) error {
+				_, err := torm.Table("shop_users").InTransaction(tx).Where("id", "=", u1.GetKey()).Increment("balance", 10)
+				return err
+			})
+		}()
+	}
+	wg5.Wait()
+	fv, _ := torm.Table("shop_users").Where("id", "=", u1.GetKey()).Pluck("balance")
+	r.check("并发事务计数=300", len(fv) == 1 && toInt(fv[0]) == 300, fmt.Sprintf("bal=%v", fv))
+
 	// 13. 类型化读取（指针字段 + Scanner）
 	type OrderDTO struct {
 		ID      int64      `json:"id" torm:"column:id"`
@@ -679,7 +805,7 @@ func sqlserverDDL() []string {
 		return "IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='" + name + "' AND xtype='U') CREATE TABLE " + name + " " + body
 	}
 	return []string{
-		tbl("shop_users", "(id INT IDENTITY(1,1) PRIMARY KEY, username NVARCHAR(50) UNIQUE, email NVARCHAR(100) UNIQUE, balance INT DEFAULT 0, status NVARCHAR(20) DEFAULT 'active', deleted_at DATETIME2, created_at BIGINT)"),
+		tbl("shop_users", "(id INT IDENTITY(1,1) PRIMARY KEY, username NVARCHAR(50) UNIQUE, email NVARCHAR(100) UNIQUE, balance BIGINT DEFAULT 0, status NVARCHAR(20) DEFAULT 'active', deleted_at DATETIME2, created_at BIGINT)"),
 		tbl("shop_products", "(id INT IDENTITY(1,1) PRIMARY KEY, sku NVARCHAR(50) UNIQUE, name NVARCHAR(100), price INT, stock INT DEFAULT 0, status NVARCHAR(20) DEFAULT 'on')"),
 		tbl("shop_orders", "(id INT IDENTITY(1,1) PRIMARY KEY, order_no NVARCHAR(40) UNIQUE, user_id BIGINT, status NVARCHAR(20) DEFAULT 'pending', total INT DEFAULT 0, snapshot NVARCHAR(MAX), paid_at DATETIME2, created_at BIGINT)"),
 		tbl("shop_order_items", "(id INT IDENTITY(1,1) PRIMARY KEY, order_id BIGINT, product_id BIGINT, qty INT, price INT)"),

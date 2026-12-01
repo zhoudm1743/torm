@@ -26,7 +26,7 @@ type User struct {
 	ID        int64          `json:"id" torm:"primary_key,auto_increment"`
 	Username  string         `json:"username" torm:"type:varchar,size:50,unique"`
 	Email     string         `json:"email" torm:"type:varchar,size:100,unique"`
-	Balance   int            `json:"balance" torm:"type:int,default:0"` // 余额（分）
+	Balance   int            `json:"balance" torm:"type:bigint,default:0"` // 余额（分，bigint 支持大额）
 	Status    string         `json:"status" torm:"type:varchar,size:20,default:active"`
 	DeletedAt torm.DeletedAt `json:"deleted_at" torm:"soft_delete,nullable"`
 	CreatedAt int64          `json:"created_at" torm:"auto_create_time:milli,type:bigint"`

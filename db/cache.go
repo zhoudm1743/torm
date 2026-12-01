@@ -63,6 +63,10 @@ type HighConcurrencyMemoryCache struct {
 	closer      chan struct{}
 	cleanupOnce sync.Once
 
+	// GetOrSet 单飞（singleflight）：同 key 并发加载去重，防缓存雪崩
+	sfMu    sync.Mutex
+	sfCalls map[string]*sfCall
+
 	// 全局统计信息（原子操作）
 	totalHits    int64
 	totalMisses  int64
@@ -662,21 +666,53 @@ func (c *HighConcurrencyMemoryCache) SetMulti(data map[string]interface{}, ttl t
 	return nil
 }
 
-// GetOrSet 获取缓存，如果不存在则设置
+// sfCall 进行中的加载调用
+type sfCall struct {
+	wg  sync.WaitGroup
+	val interface{}
+	err error
+}
+
+// GetOrSet 获取缓存，如果不存在则设置。
+// 带 singleflight：同 key 并发只有一个执行 valueFunc，其余等待共享结果，
+// 防止缓存失效瞬间的 DB 穿透雪崩（实测修复前 10 协程并发 loader 执行 10 次）。
 func (c *HighConcurrencyMemoryCache) GetOrSet(key string, valueFunc func() (interface{}, error), ttl time.Duration) (interface{}, error) {
 	// 先尝试获取
 	if value, err := c.Get(key); err == nil {
 		return value, nil
 	}
 
-	// 不存在则获取新值并设置
-	value, err := valueFunc()
-	if err != nil {
-		return nil, err
+	// 单飞：同 key 只允许一个加载者
+	c.sfMu.Lock()
+	if c.sfCalls == nil {
+		c.sfCalls = make(map[string]*sfCall)
+	}
+	if call, ok := c.sfCalls[key]; ok {
+		c.sfMu.Unlock()
+		call.wg.Wait()
+		return call.val, call.err
+	}
+	call := &sfCall{}
+	call.wg.Add(1)
+	c.sfCalls[key] = call
+	c.sfMu.Unlock()
+
+	// 成为加载者后 double-check（等待锁期间可能已被填充）
+	if value, err := c.Get(key); err == nil {
+		call.val = value
+	} else {
+		call.val, call.err = valueFunc()
+		if call.err == nil {
+			c.Set(key, call.val, ttl)
+		}
 	}
 
-	c.Set(key, value, ttl)
-	return value, nil
+	call.wg.Done()
+	c.sfMu.Lock()
+	delete(c.sfCalls, key)
+	c.sfMu.Unlock()
+
+	return call.val, call.err
 }
 
 // Increment 递增数值（原子操作）
