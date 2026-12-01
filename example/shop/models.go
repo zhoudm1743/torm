@@ -59,6 +59,29 @@ type Product struct {
 func (p *Product) TableName() string    { return "shop_products" }
 func (p *Product) GetTableName() string { return "shop_products" }
 
+// GetDisplayNameAttr 访问器：读取 name 时加展示前缀
+func (p *Product) GetDisplayNameAttr(value interface{}) interface{} {
+	if s, ok := value.(string); ok {
+		return "[商城] " + s
+	}
+	return value
+}
+
+// SetPriceAttr 修改器：写入 price 时若小于 10000 视为"元"自动转"分"
+func (p *Product) SetPriceAttr(value interface{}) interface{} {
+	switch n := value.(type) {
+	case int:
+		if n > 0 && n < 10000 {
+			return n * 100
+		}
+	case int64:
+		if n > 0 && n < 10000 {
+			return n * 100
+		}
+	}
+	return value
+}
+
 type Order struct {
 	torm.BaseModel
 	ID        int64          `json:"id" torm:"primary_key,auto_increment"`
@@ -102,6 +125,23 @@ type PointAccount struct {
 
 func (p *PointAccount) TableName() string    { return "shop_points" }
 func (p *PointAccount) GetTableName() string { return "shop_points" }
+
+// Category 商品分类（M2M）
+type Category struct {
+	torm.BaseModel
+	ID   int64  `json:"id" torm:"primary_key,auto_increment"`
+	Name string `json:"name" torm:"type:varchar,size:50,unique"`
+}
+
+func (c *Category) TableName() string    { return "shop_categories" }
+func (c *Category) GetTableName() string { return "shop_categories" }
+func (c *Category) Products() *torm.BelongsToMany {
+	return c.BelongsToMany(&Product{}, "shop_product_category", "category_id", "product_id")
+}
+
+func (p *Product) Categories() *torm.BelongsToMany {
+	return p.BelongsToMany(&Category{}, "shop_product_category", "product_id", "category_id")
+}
 
 // AuditLog 审计日志
 type AuditLog struct {

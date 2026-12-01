@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 
@@ -217,6 +218,20 @@ func getRelationFromModel(parent *BaseModel, relationName string) RelationInterf
 	def := GetRelationRegistry().Get(modelType, relationName)
 	if def != nil && def.Builder != nil {
 		return def.Builder(parent)
+	}
+
+	// 其次反射调用外层结构体的关联方法（如 func (u *User) Orders() *HasMany），
+	// 使 Load("Orders") 对 NewModel(&User{}) 创建的模型开箱可用
+	target := interface{}(parent)
+	if parent.outerInstance != nil {
+		target = parent.outerInstance
+	}
+	rv := reflect.ValueOf(target)
+	if m := rv.MethodByName(relationName); m.IsValid() && m.Type().NumIn() == 0 && m.Type().NumOut() == 1 {
+		out := m.Call(nil)
+		if rel, ok := out[0].Interface().(RelationInterface); ok {
+			return rel
+		}
 	}
 
 	return nil

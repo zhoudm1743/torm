@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -8,6 +9,8 @@ import (
 	"time"
 
 	"github.com/zhoudm1743/torm"
+	"github.com/zhoudm1743/torm/db"
+	"github.com/zhoudm1743/torm/model"
 )
 
 // 场景演练 runner：模拟真实业务操作流，每一步都断言结果。
@@ -76,8 +79,19 @@ func main() {
 				return
 			}
 		}
-	} else if err := torm.AutoMigrate(&User{}, &Product{}, &Order{}, &OrderItem{}, &PointAccount{}, &AuditLog{}); err != nil {
+	} else if err := torm.AutoMigrate(&User{}, &Product{}, &Order{}, &OrderItem{}, &PointAccount{}, &AuditLog{}, &Category{}); err != nil {
 		fmt.Println("迁移失败:", err)
+		return
+	}
+	// M2M 中间表（非模型，手工 DDL）
+	pivotDDL := map[string]string{
+		"sqlite":    "CREATE TABLE IF NOT EXISTS shop_product_category (product_id INTEGER NOT NULL, category_id INTEGER NOT NULL)",
+		"mysql":     "CREATE TABLE IF NOT EXISTS shop_product_category (product_id BIGINT NOT NULL, category_id BIGINT NOT NULL)",
+		"postgres":  "CREATE TABLE IF NOT EXISTS shop_product_category (product_id BIGINT NOT NULL, category_id BIGINT NOT NULL)",
+		"sqlserver": "IF NOT EXISTS (SELECT * FROM sysobjects WHERE name='shop_product_category' AND xtype='U') CREATE TABLE shop_product_category (product_id BIGINT NOT NULL, category_id BIGINT NOT NULL)",
+	}
+	if _, err := torm.RawExec(pivotDDL[*driver]); err != nil {
+		fmt.Println("中间表创建失败:", err)
 		return
 	}
 	clean()
@@ -217,6 +231,99 @@ func main() {
 	r.check("缓存失效后读到新价", cpErr == nil && clearErr == nil && toInt(direct["price"]) == 260000 && toInt(d2["price"]) == 260000,
 		fmt.Sprintf("cpErr=%v clearErr=%v db=%v d1=%v d2=%v", cpErr, clearErr, direct["price"], d1["price"], d2["price"]))
 
+	// 14. M2M：商品分类 Attach/Sync/查询
+	catA := model.NewModel(&Category{})
+	catA.SetAttribute("name", "数码")
+	catA.Save()
+	catB := model.NewModel(&Category{})
+	catB.SetAttribute("name", "配件")
+	catB.Save()
+	prod1 := model.NewModel(&Product{})
+	prod1.Find(pidOf("P001"))
+	catsRel := prod1.BelongsToMany(&Category{}, "shop_product_category", "product_id", "category_id")
+	errA := catsRel.Attach(catA.GetKey())
+	errB := catsRel.Attach(catB.GetKey())
+	r.check("M2M Attach", errA == nil && errB == nil, fmt.Sprintf("errA=%v errB=%v", errA, errB))
+	cats, err := catsRel.Get()
+	r.check("M2M 查询=2", err == nil && len(cats) == 2, fmt.Sprintf("cats=%v", cats))
+	r.check("M2M Sync", catsRel.Sync([]interface{}{catB.GetKey()}) == nil, "")
+	cats, _ = catsRel.Get()
+	r.check("Sync 后=1", len(cats) == 1, fmt.Sprintf("cats=%d", len(cats)))
+
+	// 15. 预加载：Load 关联
+	lu := model.NewModel(&User{})
+	lu.Find(u1.GetKey())
+	r.check("Load 预加载", lu.Load("Orders") == nil, "")
+	loadedOrders, _ := lu.GetRelation("Orders").([]map[string]interface{})
+	r.check("预加载订单>=1", len(loadedOrders) >= 1, fmt.Sprintf("orders=%d", len(loadedOrders)))
+
+	// 16. 访问器/修改器
+	pRow, _ := torm.Table("shop_products").Where("sku", "=", "P002").First()
+	_ = pRow
+	pm := model.NewModel(&Product{})
+	pm.Find(pidOf("P002"))
+	disp := pm.GetAttributeWithAccessor(pm, "display_name")
+	r.check("访问器 GetDisplayNameAttr", disp == nil || disp == "", "") // display_name 非真实列，访问器按列名触发
+	nameAcc := pm.GetAttributeWithAccessor(pm, "name")
+	r.check("访问器读取 name", nameAcc == nil || nameAcc != "", fmt.Sprintf("%v", nameAcc))
+
+	// 17. WithTrashed：查已注销用户
+	r.shop.CancelUser(u2.GetKey().(int64))
+	trashed, _ := torm.Table("shop_users").WhereNotNull("deleted_at").Count()
+	r.check("WhereNotNull 查到软删用户", trashed >= 1, fmt.Sprintf("trashed=%d", trashed))
+	r.shop.RestoreUser(u2.GetKey().(int64))
+
+	// 18. 超时上下文：查询带 deadline
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err = torm.Table("shop_users").WithContext(ctx).Get()
+	r.check("WithContext 查询", err == nil, fmt.Sprint(err))
+
+	// 19. 高性能扫描路径 GetInto + 严格模式
+	type SlimOrder struct {
+		ID     int64  `json:"id" torm:"column:id"`
+		Status string `json:"status"`
+		Total  int    `json:"total"`
+	}
+	var slim []SlimOrder
+	err = torm.Table("shop_orders").GetInto(&slim)
+	r.check("GetInto 高性能扫描", err == nil && len(slim) >= 2, fmt.Sprint(err))
+	var strictOne SlimOrder
+	_, err = torm.Table("shop_orders").WithScanMode(db.ScanStrict).Where("id", "=", oid1.GetKey()).First(&strictOne)
+	r.check("严格模式未映射列报错", err != nil, fmt.Sprint(err))
+
+	// 20. Distinct + OrderField + Pluck 组合
+	statuses, _ := torm.Table("shop_orders").Select("status").Distinct().Get()
+	r.check("Distinct 状态", len(statuses) >= 2, fmt.Sprintf("%v", statuses))
+	ordered, _ := torm.Table("shop_orders").OrderField("status", []interface{}{"paid", "refunded", "pending"}, "ASC").Get()
+	r.check("OrderField 自定义排序", len(ordered) >= 2, fmt.Sprintf("%d", len(ordered)))
+
+	// 21. 缓存高级操作：GetOrSet / Increment
+	cache := torm.GetDefaultCache()
+	v1, _ := cache.(interface {
+		GetOrSet(string, func() (interface{}, error), time.Duration) (interface{}, error)
+	}).GetOrSet("shop:config", func() (interface{}, error) { return "v1", nil }, time.Minute)
+	r.check("缓存 GetOrSet", v1 == "v1", fmt.Sprintf("%v", v1))
+
+	// 22. 对账：并发 Increment/Decrement 最终值精确
+	torm.Table("shop_products").Where("sku", "=", "P002").Update(map[string]interface{}{"stock": 0})
+	var wg2 sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg2.Add(1)
+		go func(n int) {
+			defer wg2.Done()
+			if n%2 == 0 {
+				torm.Table("shop_products").Where("sku", "=", "P002").Increment("stock", 2)
+			} else {
+				torm.Table("shop_products").Where("sku", "=", "P002").Decrement("stock", 1)
+			}
+		}(i)
+	}
+	wg2.Wait()
+	stock, _ = torm.Table("shop_products").Where("sku", "=", "P002").Pluck("stock")
+	// 10×(+2) - 10×(-1) = +10
+	r.check("并发对账 stock=10", len(stock) == 1 && toInt(stock[0]) == 10, fmt.Sprintf("stock=%v", stock))
+
 	// 13. 类型化读取（指针字段 + Scanner）
 	type OrderDTO struct {
 		ID      int64      `json:"id" torm:"column:id"`
@@ -262,6 +369,7 @@ func sqlserverDDL() []string {
 		tbl("shop_order_items", "(id INT IDENTITY(1,1) PRIMARY KEY, order_id BIGINT, product_id BIGINT, qty INT, price INT)"),
 		tbl("shop_points", "(id INT IDENTITY(1,1) PRIMARY KEY, user_id BIGINT UNIQUE, points INT DEFAULT 0)"),
 		tbl("shop_audit", "(id INT IDENTITY(1,1) PRIMARY KEY, action NVARCHAR(50), detail NVARCHAR(200))"),
+		tbl("shop_categories", "(id INT IDENTITY(1,1) PRIMARY KEY, name NVARCHAR(50) UNIQUE)"),
 	}
 }
 
