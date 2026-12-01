@@ -541,6 +541,93 @@ func main() {
 	r.check("软删用户订单保留", u2Orders >= 1, fmt.Sprintf("orders=%d", u2Orders))
 	r.shop.RestoreUser(u2.GetKey().(int64))
 
+	// 43. 三级深层预加载：Orders.Items.Product
+	du3 := model.NewModel(&User{})
+	du3.Find(u1.GetKey())
+	deepErr := du3.Load("Orders.Items.Product")
+	deepOrders, _ := du3.GetRelation("Orders").([]map[string]interface{})
+	deepOK := deepErr == nil && len(deepOrders) >= 1
+	productSeen := false
+	if deepOK {
+		if items, ok := deepOrders[0]["Items"].([]map[string]interface{}); ok && len(items) > 0 {
+			if prod, ok := items[0]["Product"].(map[string]interface{}); ok && prod["name"] != nil {
+				productSeen = true
+			}
+		}
+	}
+	r.check("三级嵌套预加载", deepOK && productSeen, fmt.Sprintf("err=%v orders=%v", deepErr, deepOrders))
+
+	// 44. hook 事务内行为：钩子触发，回滚后行消失
+	eventLog = nil
+	txErr := torm.Transaction(func(tx torm.TransactionInterface) error {
+		em := model.NewModel(&EventModel{}).InTransaction(tx)
+		em.SetAttribute("name", "tx-hook")
+		if err := em.Save(); err != nil {
+			return err
+		}
+		return fmt.Errorf("回滚")
+	})
+	txHooksFired := countEvent("before_create") == 1
+	txRowGone, _ := torm.Table("shop_events").Where("name", "=", "tx-hook").Count()
+	r.check("hook事务内触发+回滚行消失", txErr != nil && txHooksFired && txRowGone == 0,
+		fmt.Sprintf("err=%v hooks=%v rows=%d", txErr, txHooksFired, txRowGone))
+
+	// 45. auto_create/update_time 实战：模型保存注入毫秒戳，更新时 updated 变化
+	mv := model.NewModel(&ProductVariant{})
+	mv.SetAttribute("sku", "P-TS")
+	mv.SetAttribute("spec", "时间戳")
+	if err := mv.Save(); err != nil {
+		r.check("auto_create/update_time 毫秒戳", false, fmt.Sprint(err))
+	} else {
+		time.Sleep(2 * time.Millisecond)
+		mv.SetAttribute("spec", "时间戳2")
+		mv.Save()
+		uv, _ := torm.Table("shop_variants").Where("id", "=", mv.GetKey()).First()
+		createdMs2 := toInt64v(uv["created_at"])
+		updatedMs := toInt64v(uv["updated_at"])
+		r.check("auto_create/update_time 毫秒戳", createdMs2 > 1e12 && updatedMs > createdMs2,
+			fmt.Sprintf("created=%d updated=%d", createdMs2, updatedMs))
+	}
+
+	// 46. 复合唯一 + UPSERT（mssql 无 ON CONFLICT 跳过）
+	if *driver != "sqlserver" {
+		_, err = torm.Table("shop_variants").OnConflict("sku", "spec").DoUpdate("updated_at").
+			Insert(map[string]interface{}{"sku": "P001", "spec": "黑色"})
+		r.check("复合唯一UPSERT", err == nil, fmt.Sprint(err))
+		cnt, _ := torm.Table("shop_variants").Where("sku", "=", "P001").Where("spec", "=", "黑色").Count()
+		r.check("UPSERT不产生重复", cnt == 1, fmt.Sprintf("cnt=%d", cnt))
+	} else {
+		r.check("复合唯一UPSERT(mssql跳过)", true, "")
+	}
+
+	// 47. InsertBatch 原子性：一行重复 → 整批失败
+	beforeV, _ := torm.Table("shop_variants").Count()
+	_, batchErr := torm.Table("shop_variants").InsertBatch([]map[string]interface{}{
+		{"sku": "P009", "spec": "全新"},
+		{"sku": "P001", "spec": "黑色"}, // 重复组合
+	})
+	afterV, _ := torm.Table("shop_variants").Count()
+	r.check("InsertBatch原子性(整批回滚)", batchErr != nil && afterV == beforeV,
+		fmt.Sprintf("err=%v before=%d after=%d", batchErr, beforeV, afterV))
+
+	// 48. GetPageRange 实战
+	gr, _ := torm.Table("shop_orders").Paginate(2, 1)
+	pages := gr.GetPageRange(1)
+	inRange := false
+	for _, p := range pages {
+		if p == gr.CurrentPage {
+			inRange = true
+		}
+	}
+	r.check("GetPageRange 含当前页", inRange && len(pages) >= 1, fmt.Sprintf("pages=%v", pages))
+
+	// 49. 软删用户的关联仍可用
+	r.shop.CancelUser(u2.GetKey().(int64))
+	cu2 := model.NewModel(&User{})
+	cu2.Find(u2.GetKey()) // Find 被软删过滤 → 预期失败
+	r.check("软删用户Find被过滤", cu2.GetKey() == nil, "")
+	r.shop.RestoreUser(u2.GetKey().(int64))
+
 	// 13. 类型化读取（指针字段 + Scanner）
 	type OrderDTO struct {
 		ID      int64      `json:"id" torm:"column:id"`
@@ -559,6 +646,18 @@ func main() {
 		return
 	}
 	fmt.Println("  shop 实战演练全部通过")
+}
+
+func toInt64v(v interface{}) int64 {
+	switch n := v.(type) {
+	case int64:
+		return n
+	case int:
+		return int64(n)
+	case float64:
+		return int64(n)
+	}
+	return -1
 }
 
 func pidOf(sku string) int64 {
@@ -588,7 +687,7 @@ func sqlserverDDL() []string {
 		tbl("shop_audit", "(id INT IDENTITY(1,1) PRIMARY KEY, action NVARCHAR(50), detail NVARCHAR(200))"),
 		tbl("shop_categories", "(id INT IDENTITY(1,1) PRIMARY KEY, name NVARCHAR(50) UNIQUE)"),
 		tbl("shop_events", "(id INT IDENTITY(1,1) PRIMARY KEY, name NVARCHAR(100))"),
-		tbl("shop_variants", "(id INT IDENTITY(1,1) PRIMARY KEY, sku NVARCHAR(50), spec NVARCHAR(50), CONSTRAINT uk_sku_spec UNIQUE (sku, spec))"),
+		tbl("shop_variants", "(id INT IDENTITY(1,1) PRIMARY KEY, sku NVARCHAR(50), spec NVARCHAR(50), created_at BIGINT, updated_at BIGINT, CONSTRAINT uk_sku_spec UNIQUE (sku, spec))"),
 	}
 }
 
