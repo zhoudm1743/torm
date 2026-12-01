@@ -74,7 +74,8 @@ func SetTableSuffix(suffix string) {
 	globalTableNameConfig.Suffix = suffix
 }
 
-// SetSingularTable 设置是否使用单数表名
+// SetSingularTable 设置单数表名模式
+// 注意：当前 applyTableNameConfig 仅应用前缀/后缀，单复数转换尚未实现（保留配置） 设置是否使用单数表名
 func SetSingularTable(singular bool) {
 	tableNameConfigMutex.Lock()
 	defer tableNameConfigMutex.Unlock()

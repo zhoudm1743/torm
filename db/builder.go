@@ -468,8 +468,11 @@ func (qb *QueryBuilder) Where(args ...interface{}) *QueryBuilder {
 						Logic:  "AND",
 					})
 				} else {
-					// 空切片 fail-closed：IN () 语义为假，防止静默退化为无条件全表操作
-					qb.whereConditions = append(qb.whereConditions, WhereCondition{Raw: "1 = 0", Logic: "AND"})
+					// 空切片：IN () 为假（fail-closed 防全表），NOT IN () 为恒真（不加条件）
+					upperSQL := strings.ToUpper(sql)
+					if !strings.Contains(upperSQL, "NOT IN") && !strings.Contains(upperSQL, "NOT  IN") {
+						qb.whereConditions = append(qb.whereConditions, WhereCondition{Raw: "1 = 0", Logic: "AND"})
+					}
 				}
 			} else {
 				// 普通单值参数
@@ -1444,6 +1447,9 @@ func (qb *QueryBuilder) GetRaw() ([]map[string]interface{}, error) {
 
 // FirstRaw 获取第一条记录的原始数据（不应用访问器处理）
 func (qb *QueryBuilder) FirstRaw() (map[string]interface{}, error) {
+	// Limit(1) 用后恢复，避免污染复用的 builder（与 First 对齐）
+	prevLimit := qb.limitCount
+	defer func() { qb.limitCount = prevLimit }()
 	qb.Limit(1)
 	results, err := qb.GetRaw()
 	if err != nil {
@@ -2922,7 +2928,7 @@ func (qb *QueryBuilder) WhereIn(field string, values []interface{}) *QueryBuilde
 // WhereNotIn WHERE NOT IN条件
 func (qb *QueryBuilder) WhereNotIn(field string, values []interface{}) *QueryBuilder {
 	if len(values) == 0 {
-		qb.whereConditions = append(qb.whereConditions, WhereCondition{Raw: "1 = 0", Logic: "AND"})
+		// NOT IN 空集语义为恒真（任何值都不在空集中），不加条件
 		return qb
 	}
 
@@ -3239,11 +3245,22 @@ func (qb *QueryBuilder) Last() (map[string]interface{}, error) {
 
 // Exists 检查记录是否存在
 func (qb *QueryBuilder) Exists() (bool, error) {
-	count, err := qb.Count()
+	// SELECT 1 ... LIMIT 1 探测（此前用 COUNT(*)，大表上无谓的全计数）
+	clone := qb.Clone()
+	clone.selectColumns = []string{"1"}
+	clone.selectRaws = nil
+	clone.groupByColumns = nil
+	clone.havingConditions = nil
+	clone.limitCount = 1
+	clone.offsetCount = 0
+
+	sqlStr, args := clone.buildSelectSQL()
+	rows, err := clone.executeQuery(sqlStr, args)
 	if err != nil {
 		return false, err
 	}
-	return count > 0, nil
+	defer rows.Close()
+	return rows.Next(), nil
 }
 
 // executeQuery 使用当前上下文执行查询（内部辅助）

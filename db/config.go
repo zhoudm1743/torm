@@ -46,6 +46,7 @@ type Config struct {
 	SSLRootCert string `json:"ssl_root_cert" yaml:"ssl_root_cert"` // SSL根证书文件
 
 	// 其他配置
+	// Prefix 表前缀（保留字段：当前 SQL 构建不自动应用，适配层需自行拼接）
 	Prefix     string            `json:"prefix" yaml:"prefix"`   // 表前缀
 	Options    map[string]string `json:"options" yaml:"options"` // 其他选项
 	Debug      bool              `json:"debug" yaml:"debug"`     // 是否开启调试

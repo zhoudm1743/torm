@@ -121,12 +121,12 @@ func main() {
 
 ##  版本信息
 
-当前版本: **v1.4.1**
+当前版本: **v1.6.0**
 
 ```go
 import "github.com/zhoudm1743/torm"
 
-fmt.Println(torm.GetVersion()) // 输出: 1.4.1
+fmt.Println(torm.GetVersion()) // 输出: 1.6.0
 ```
 
 ##  相关链接

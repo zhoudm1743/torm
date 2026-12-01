@@ -3,7 +3,7 @@
 
 // 创建全局命名空间
 window.TORM = window.TORM || {
-    version: '1.4.1',
+    version: '1.6.0',
     debug: false,
     scripts: {
         loaded: []
