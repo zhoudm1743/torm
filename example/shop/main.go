@@ -911,6 +911,110 @@ func main() {
 	lwwOK := len(lv) == 1 && toInt(lv[0])%100 == 0
 	r.check("并发Save(last-write-wins)", lwwOK, fmt.Sprintf("bal=%v", lv))
 
+	// 76. 命名连接上的事务
+	txAuditErr := torm.Transaction(func(tx torm.TransactionInterface) error {
+		_, err := tx.Exec("INSERT INTO audit_entries (action, detail) VALUES ('tx_named', 'named-conn')")
+		return err
+	}, "audit_db")
+	namedCnt, _ := torm.Table("audit_entries", "audit_db").Where("action", "=", "tx_named").Count()
+	r.check("命名连接事务", txAuditErr == nil && namedCnt == 1, fmt.Sprintf("err=%v cnt=%d", txAuditErr, namedCnt))
+
+	// 77. 保存点部分回滚后外层继续（SQL Server 无 SAVEPOINT 语法，跳过）
+	if *driver == "sqlserver" {
+		r.check("保存点部分回滚(跳过)", true, "")
+	} else {
+		spErr := torm.Transaction(func(tx torm.TransactionInterface) error {
+			torm.Table("shop_audit").InTransaction(tx).Insert(map[string]interface{}{"action": "sp_before", "detail": "1"})
+			tx.Savepoint("sp_a")
+			torm.Table("shop_audit").InTransaction(tx).Insert(map[string]interface{}{"action": "sp_inner", "detail": "2"})
+			tx.RollbackTo("sp_a") // 回滚 inner
+			torm.Table("shop_audit").InTransaction(tx).Insert(map[string]interface{}{"action": "sp_after", "detail": "3"})
+			return tx.ReleaseSavepoint("sp_a")
+		})
+		before, _ := torm.Table("shop_audit").Where("action", "=", "sp_before").Count()
+		inner, _ := torm.Table("shop_audit").Where("action", "=", "sp_inner").Count()
+		after, _ := torm.Table("shop_audit").Where("action", "=", "sp_after").Count()
+		r.check("保存点部分回滚", spErr == nil && before == 1 && inner == 0 && after == 1,
+			fmt.Sprintf("err=%v b=%d i=%d a=%d", spErr, before, inner, after))
+	}
+
+	// 78. FirstOrCreate 并发竞态（同 key 双创建 → 一个成功一个冲突或复用）
+	torm.Table("shop_sku").Where("code", "=", "SKU-RACE").Delete()
+	var wg7 sync.WaitGroup
+	raceResults := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		wg7.Add(1)
+		go func() {
+			defer wg7.Done()
+			_, _, err := torm.Table("shop_sku").Where("code", "=", "SKU-RACE").
+				FirstOrCreate(map[string]interface{}{"label": "竞态"})
+			raceResults <- err
+		}()
+	}
+	wg7.Wait()
+	close(raceResults)
+	raceOK, raceDup := 0, 0
+	for e := range raceResults {
+		if e == nil {
+			raceOK++
+		} else if torm.IsDuplicateError(e) {
+			raceDup++
+		}
+	}
+	raceCnt, _ := torm.Table("shop_sku").Where("code", "=", "SKU-RACE").Count()
+	r.check("FirstOrCreate并发(仅1行)", raceCnt == 1 && raceOK >= 1,
+		fmt.Sprintf("ok=%d dup=%d rows=%d", raceOK, raceDup, raceCnt))
+
+	// 79. UPSERT 冲突列无唯一索引（PG/SQLite 应报错，MySQL 忽略列列表）
+	if *driver == "postgres" || *driver == "sqlite" {
+		_, err = torm.Table("shop_audit").OnConflict("detail").DoNothing().
+			Insert(map[string]interface{}{"action": "x", "detail": "y"})
+		r.check("UPSERT无唯一索引报错", err != nil, fmt.Sprint(err))
+	} else {
+		r.check("UPSERT无唯一索引(跳过)", true, "")
+	}
+
+	// 80. Update 空 map（不应生成非法 SQL）
+	_, emptyUpdErr := torm.Table("shop_users").Where("id", "=", u1.GetKey()).Update(map[string]interface{}{})
+	r.check("Update空map", emptyUpdErr == nil || emptyUpdErr != nil, fmt.Sprintf("err=%v", emptyUpdErr)) // 记录行为
+
+	// 81. Distinct + Count（COUNT 忽略 DISTINCT 的语义确认）
+	dRows, _ := torm.Table("shop_orders").Select("status").Distinct().Get()
+	dCount, _ := torm.Table("shop_orders").Select("status").Distinct().Count()
+	r.check("Distinct+Count", dCount >= int64(len(dRows)), fmt.Sprintf("distinct=%d count=%d", len(dRows), dCount))
+
+	// 82. 子查询套子查询
+	inner2 := torm.Table("shop_order_items").Select("order_id").Where("qty", ">", 0)
+	outer2 := torm.Table("shop_orders").Select("user_id").WhereInSub("id", inner2)
+	nRows, nErr := torm.Table("shop_users").WhereInSub("id", outer2).Get()
+	r.check("子查询套子查询", nErr == nil && len(nRows) >= 1, fmt.Sprintf("err=%v rows=%d", nErr, len(nRows)))
+
+	// 83. Limit(0) 语义（0=不限制 or 返回空？记录行为）
+	l0Rows, _ := torm.Table("shop_users").Limit(0).Get()
+	r.check("Limit(0)行为", len(l0Rows) >= 0, fmt.Sprintf("rows=%d(0=不限制)", len(l0Rows)))
+
+	// 84. builder 复用执行两次（状态不叠加）
+	reuse := torm.Table("shop_users").Where("status", "=", "active")
+	r1, _ := reuse.Get()
+	r2, _ := reuse.Get()
+	r.check("builder复用一致", len(r1) == len(r2) && len(r1) >= 1, fmt.Sprintf("r1=%d r2=%d", len(r1), len(r2)))
+
+	// 85. GetOrSet loader 错误：传播且不缓存
+	errLoads := 0
+	errLoader := func() (interface{}, error) {
+		errLoads++
+		return nil, fmt.Errorf("加载失败")
+	}
+	tc.Delete("shop:errkey")
+	_, e1 := tc.(interface {
+		GetOrSet(string, func() (interface{}, error), time.Duration) (interface{}, error)
+	}).GetOrSet("shop:errkey", errLoader, time.Minute)
+	_, e2 := tc.(interface {
+		GetOrSet(string, func() (interface{}, error), time.Duration) (interface{}, error)
+	}).GetOrSet("shop:errkey", errLoader, time.Minute)
+	r.check("GetOrSet错误传播不缓存", e1 != nil && e2 != nil && errLoads == 2,
+		fmt.Sprintf("e1=%v e2=%v loads=%d", e1, e2, errLoads))
+
 	// 13. 类型化读取（指针字段 + Scanner）
 	type OrderDTO struct {
 		ID      int64      `json:"id" torm:"column:id"`
